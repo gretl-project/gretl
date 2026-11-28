@@ -3287,6 +3287,7 @@ int csv_print_forecast (const FITRESID *fr, const DATASET *dset,
 			PRN *prn)
 {
     int do_errs = (fr->sderr != NULL);
+    int expon = (fr->opt & OPT_X);
     double conf = 100 * (1 - fr->alpha);
     double cval = 0;
     char d = ',';
@@ -3311,7 +3312,8 @@ int csv_print_forecast (const FITRESID *fr, const DATASET *dset,
     pprintf(prn, "\"%s\"", get_forecast_yname(fr));
     pprintf(prn, "%c\"%s\"", d, _("prediction"));
     if (do_errs) {
-	pprintf(prn, "%c\"%s\"", d, _("std. error"));
+	pprintf(prn, "%c\"%s\"", d, expon ?
+		_("std. error (log scale)") : _("std. error"));
 	pprintf(prn, "%c\"%g%% lo\"", d, conf);
 	pprintf(prn, "%c\"%g%% hi\"\n", d, conf);
     } else {
@@ -3319,7 +3321,7 @@ int csv_print_forecast (const FITRESID *fr, const DATASET *dset,
     }
 
     for (t=fr->t0; t<=fr->t2; t++) {
-	double maxerr;
+	double maxerr, lo, hi;
 
 	print_obs_marker(t, dset, 0, prn);
 	pprintf(prn, "%g", fr->actual[t]);
@@ -3331,8 +3333,17 @@ int csv_print_forecast (const FITRESID *fr, const DATASET *dset,
 	if (do_errs && !na(fr->sderr[t])) {
 	    pprintf(prn, "%c%g", d, fr->sderr[t]);
 	    maxerr = cval * fr->sderr[t];
-	    pprintf(prn, "%c%g", d, fr->fitted[t] - maxerr);
-	    pprintf(prn, "%c%g", d, fr->fitted[t] + maxerr);
+	    if (expon) {
+		double lfx = exp_forecast_ci_base(fr->fitted[t], fr);
+
+		lo = exp(lfx - maxerr);
+		hi = exp(lfx + maxerr);
+	    } else {
+		lo = fr->fitted[t] - maxerr;
+		hi = fr->fitted[t] + maxerr;
+	    }
+	    pprintf(prn, "%c%g", d, lo);
+	    pprintf(prn, "%c%g", d, hi);
 	}
 	pputc(prn, '\n');
     }
