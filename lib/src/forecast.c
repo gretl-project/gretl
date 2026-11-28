@@ -4404,7 +4404,7 @@ static int system_do_forecast (const char *str, void *ptr, int type,
  */
 
 int do_forecast (const char *str, DATASET *dset,
-		 gretlopt opt, PRN *prn)
+                 gretlopt opt, PRN *prn)
 {
     void *ptr;
     GretlObjType type;
@@ -4412,21 +4412,21 @@ int do_forecast (const char *str, DATASET *dset,
 
     ptr = get_last_model(&type);
     if (ptr == NULL) {
-	return E_BADSTAT;
+        return E_BADSTAT;
     }
 
     if ((opt & OPT_U) && dataset_is_panel(dset)) {
-	gretl_errmsg_set(_("Forecast plot not implemented for panel data"));
-	err = E_NOTIMP;
-    } else if ((opt & (OPT_R | OPT_I)) && type != GRETL_OBJ_EQN) {
-	/* "recursive", "integrate": single equations only */
-	err = E_BADOPT;
+        gretl_errmsg_set(_("Forecast plot not implemented for panel data"));
+        err = E_NOTIMP;
+    } else if ((opt & (OPT_R | OPT_I | OPT_X | OPT_L)) && type != GRETL_OBJ_EQN) {
+        /* "recursive", "integrate", "exponentiate", "all-probs": single equat*ions only */
+        err = E_BADOPT;
     } else if (type == GRETL_OBJ_EQN) {
-	err = model_do_forecast(str, ptr, dset, opt, prn);
+        err = model_do_forecast(str, ptr, dset, opt, prn);
     } else if (type == GRETL_OBJ_SYS || type == GRETL_OBJ_VAR) {
-	err = system_do_forecast(str, ptr, type, dset, opt, prn);
+        err = system_do_forecast(str, ptr, type, dset, opt, prn);
     } else {
-	err = E_DATA;
+        err = E_DATA;
     }
 
     return err;
