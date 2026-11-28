@@ -3637,6 +3637,22 @@ static void fr_adjust_sample (FITRESID *fr, int *ft1, int *ft2,
     }
 }
 
+/* Retrieve the log-scale base for constructing a confidence interval
+   for a level forecast obained by exponentiating a log forecast. If a
+   bias correction (fr->a0) has been applied to the level point
+   forecast, @fc, it must be removed before taking the log.
+*/
+
+double exp_forecast_ci_base (double fc, const FITRESID *fr)
+{
+    if (!na(fr->a0) && fr->a0 != 1.0) {
+	/* undo bias correction */
+	return log(fc / fr->a0);
+    } else {
+	return log(fc);
+    }
+}
+
 /* Build a bundle holding the forecast results and make it available
    as $result. @f and @e are the (trimmed) forecast and forecast-error
    matrices, as saved for $fcast and $fcse; @e may be NULL. @alpha,
@@ -3690,13 +3706,8 @@ static void set_fcast_result_bundle (const gretl_matrix *f,
 			gretl_matrix_set(lo, i, j, NADBL);
 			gretl_matrix_set(hi, i, j, NADBL);
 		    } else if (expon) {
-			double lfx;
+			double lfx = exp_forecast_ci_base(fx, fr);
 
-			if (!na(fr->a0) && fr->a0 != 1) {
-			    lfx = log(fx / fr->a0);
-			} else {
-			    lfx = log(fx);
-			}
 			gretl_matrix_set(lo, i, j, exp(lfx - cval * ex));
 			gretl_matrix_set(hi, i, j, exp(lfx + cval * ex));
 		    } else {

@@ -3477,13 +3477,8 @@ int text_print_forecast (const FITRESID *fr, DATASET *dset,
 		}
 		maxerr[t] = tval * fr->sderr[t];
 		if (expon) {
-		    double lft;
+		    double lft = exp_forecast_ci_base(ft, fr);
 
-		    if (!na(fr->a0) && fr->a0 != 1) {
-			lft = log(ft / fr->a0);
-		    } else {
-			lft = log(ft);
-		    }
 		    lo = exp(lft - maxerr[t]);
 		    hi = exp(lft + maxerr[t]);
 		} else {

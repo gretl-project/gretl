@@ -6414,7 +6414,7 @@ static void print_confband_data (const double *x,
             }
         } else {
 	    if (fix_ci) {
-		lyh = log(yhat[t]);
+		lyh = exp_forecast_ci_base(yhat[t], fr);
 		lo = exp(lyh - me[t]);
 		hi = exp(lyh + me[t]);
 	    } else {
