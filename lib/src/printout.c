@@ -3123,8 +3123,8 @@ int print_data_in_columns (const int *list, const int *obsvec,
 }
 
 int print_fcast_stats_matrix (const gretl_matrix *m,
-			      int T, gretlopt opt,
-			      PRN *prn)
+			      const char *vname, int T,
+			      gretlopt opt, PRN *prn)
 {
     const char *strs[] = {
 	N_("Mean Error"),
@@ -3156,7 +3156,12 @@ int print_fcast_stats_matrix (const gretl_matrix *m,
 
     nmax += 2;
 
-    pputs(prn, "  ");
+    if (vname != NULL) {
+	gretl_print_ensure_vspace(prn);
+	pprintf(prn, "%s: ", vname);
+    } else {
+	pputs(prn, "  ");
+    }
     pputs(prn, _("Forecast evaluation statistics"));
     pputc(prn, ' ');
     pprintf(prn, _("using %d observations"), T);
@@ -3192,8 +3197,10 @@ static int fr_print_fc_stats (const FITRESID *fr, gretlopt opt,
     m = forecast_stats(fr->actual, fr->fitted, t1, t2,
 		       &n_used, opt, &err);
 
-    if (!err) {
-	err = print_fcast_stats_matrix(m, n_used, opt, prn);
+    if (!err && (opt & OPT_M)) {
+	err = print_fcast_stats_matrix(m, fr->depvar, n_used, opt, prn);
+    } else if (!err) {
+	err = print_fcast_stats_matrix(m, NULL, n_used, opt, prn);
     }
 
     gretl_matrix_free(m);
@@ -3202,8 +3209,6 @@ static int fr_print_fc_stats (const FITRESID *fr, gretlopt opt,
 }
 
 #define SIGMA_MIN 1.0e-18
-
-
 
 int text_print_fit_resid (const FITRESID *fr,
 			  const DATASET *dset,
@@ -3387,7 +3392,12 @@ int text_print_forecast (const FITRESID *fr, DATASET *dset,
 
     if (opt & OPT_T) {
 	/* --stats-only */
-	return fr_print_fc_stats(fr, OPT_D, prn);
+	gretlopt statsopt = OPT_D;
+
+	if (opt & OPT_M) {
+	    statsopt |= OPT_M;
+	}
+	return fr_print_fc_stats(fr, statsopt, prn);
     }
 
     if (do_errs) {

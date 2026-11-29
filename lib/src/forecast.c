@@ -679,7 +679,7 @@ static void special_print_fc_stats (gretl_matrix *fc,
     fcs = forecast_stats(y, f, 0, fc->rows - 1, &n_used,
 			 OPT_O, &err);
     if (fcs != NULL) {
-	print_fcast_stats_matrix(fcs, n_used, OPT_NONE, prn);
+	print_fcast_stats_matrix(fcs, NULL, n_used, OPT_NONE, prn);
 	gretl_matrix_free(fcs);
     }
 }
@@ -4341,8 +4341,11 @@ static int system_do_forecast (const char *str, void *ptr, int type,
     }
 
     if (!(opt & OPT_Q)) {
-	/* Assemble and print per-equation forecasts.
-	   Note: OPT_N = --no-stats; OPT_T = stats-only.
+	/* Assemble and print per-equation forecasts.  Note: OPT_N
+	   suppresses printing of forecast evaluation statistics, or
+	   OPT_T specifies that such statistics are the sole output.  We
+	   use the internal flag OPT_M to indicate the multi-equation
+	   case when OPT_T is given.
 	*/
 	gretlopt printopt = opt & (OPT_N | OPT_T);
 	int asy = (ci == VECM);
@@ -4359,6 +4362,10 @@ static int system_do_forecast (const char *str, void *ptr, int type,
 	if ((opt & OPT_U) && *vname != '\0') {
 	    /* produce a plot */
 	    printopt |= OPT_P;
+	}
+	if (opt & OPT_T) {
+	    /* flag the multi case */
+	    printopt |= OPT_M;
 	}
 
 	for (i=imin; i<=imax && !err; i++) {
