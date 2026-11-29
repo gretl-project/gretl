@@ -3638,7 +3638,7 @@ static void fr_adjust_sample (FITRESID *fr, int *ft1, int *ft2,
 }
 
 /* Retrieve the log-scale base for constructing a confidence interval
-   for a level forecast obained by exponentiating a log forecast. If a
+   for a level forecast obtained by exponentiating a log forecast. If a
    bias correction (fr->a0) has been applied to the level point
    forecast, @fc, it must be removed before taking the log.
 */
@@ -4341,24 +4341,20 @@ static int system_do_forecast (const char *str, void *ptr, int type,
     }
 
     if (!(opt & OPT_Q)) {
-	/* assemble and print per-equation forecasts */
+	/* Assemble and print per-equation forecasts.
+	   Note: OPT_N = --no-stats; OPT_T = stats-only.
+	*/
 	gretlopt printopt = opt & (OPT_N | OPT_T);
+	int asy = (ci == VECM);
 	FITRESID *fr = NULL;
-	int i, asy;
-
-	asy = (ci == VECM);
+	int i;
 
 	fr = fit_resid_new_for_system(asy, dset, t1, t2, 0, &err);
 	if (err) {
 	    return err;
 	}
 
-    	if (asy) {
-	    /* asymptotic normal */
-	    fr->df = var->T;
-	} else {
-	    fr->df = df;
-	}
+	fr->df = asy ? var->T : df;
 
 	if ((opt & OPT_U) && *vname != '\0') {
 	    /* produce a plot */
@@ -4419,7 +4415,9 @@ int do_forecast (const char *str, DATASET *dset,
         gretl_errmsg_set(_("Forecast plot not implemented for panel data"));
         err = E_NOTIMP;
     } else if ((opt & (OPT_R | OPT_I | OPT_X | OPT_L)) && type != GRETL_OBJ_EQN) {
-        /* "recursive", "integrate", "exponentiate", "all-probs": single equat*ions only */
+        /* "recursive", "integrate", "exponentiate" and "all-probs"
+	   are supported for single equations only.
+	*/
         err = E_BADOPT;
     } else if (type == GRETL_OBJ_EQN) {
         err = model_do_forecast(str, ptr, dset, opt, prn);
