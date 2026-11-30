@@ -1366,12 +1366,12 @@ int plotspec_print (GPT_SPEC *spec, FILE *fp)
 
     if (spec->flags & (GPT_GRID_Y | GPT_GRID_X)) {
 	if (!(spec->flags & GPT_GRID_X)) {
-	    fputs("set grid ytics\n", fp);
+	    fputs("set grid ytics lw 1.5\n", fp);
 	} else if (!(spec->flags & GPT_GRID_Y)) {
-	    fputs("set grid xtics\n", fp);
+	    fputs("set grid xtics lw 1.5\n", fp);
 	} else {
 	    /* default, both */
-	    fputs("set grid\n", fp);
+	    fputs("set grid lw 1.5\n", fp);
 	}
     }
 

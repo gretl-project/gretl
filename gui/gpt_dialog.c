@@ -124,6 +124,8 @@ struct plot_editor_ {
     GtkWidget *bars_check;
     GtkWidget *fontcheck;
     GtkWidget *barscombo;
+    GtkWidget *xpix_button;
+    GtkWidget *ypix_button;
 
     int gui_nlines;
     int gui_nlabels;
@@ -1020,6 +1022,20 @@ static void try_adding_plotbars (GPT_SPEC *spec, plot_editor *ed)
     }
 }
 
+static void maybe_apply_size_change (plot_editor *ed)
+{
+    GtkSpinButton *sb;
+    int xpix, ypix;
+
+    sb = GTK_SPIN_BUTTON(ed->xpix_button);
+    xpix = gtk_spin_button_get_value_as_int(sb);
+    sb = GTK_SPIN_BUTTON(ed->ypix_button);
+    ypix = gtk_spin_button_get_value_as_int(sb);
+
+    fprintf(stderr, "HERE orig size %d x %d, new %d x %d\n",
+	    ed->spec->xpix, ed->spec->ypix, xpix, ypix);
+}
+
 static gboolean should_apply_changes (GtkWidget *w)
 {
     return w != NULL && gtk_widget_is_sensitive(w);
@@ -1035,6 +1051,10 @@ static void apply_gpt_changes (GtkWidget *w, plot_editor *ed)
     int suppress_y2 = 0;
     gchar *s;
     int i, k, err = 0;
+
+    if (ed->xpix_button != NULL && ed->ypix_button != NULL) {
+	maybe_apply_size_change(ed);
+    }
 
     for (i=0; i<NTITLES; i++) {
 	if (ed->gpt_titles[i].widget != NULL) {
@@ -1746,7 +1766,7 @@ static int show_bars_check (GPT_SPEC *spec)
 
 #define bar_plot(c) (c == PLOT_BAR || c == PLOT_STACKED_BAR)
 
-// #define EXPERIMENTAL_PLOT_SIZER (not yet)
+// #define EXPERIMENTAL_PLOT_SIZER 1
 
 #ifdef EXPERIMENTAL_PLOT_SIZER
 # include "plotsizer.c"
@@ -2016,7 +2036,7 @@ static void gpt_tab_main (plot_editor *ed, GPT_SPEC *spec)
     }
 
 #ifdef EXPERIMENTAL_PLOT_SIZER
-    add_plot_size_setter(vbox, spec);
+    add_plot_size_setter(vbox, ed);
 #endif
 }
 
@@ -3752,6 +3772,8 @@ static plot_editor *plot_editor_new (GPT_SPEC *spec)
     ed->bars_check = NULL;
     ed->fontcheck = NULL;
     ed->barscombo = NULL;
+    ed->xpix_button = NULL;
+    ed->ypix_button = NULL;
 
     ed->gui_nlines = ed->gui_nlabels = ed->gui_narrows = 0;
 

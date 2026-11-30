@@ -1,10 +1,8 @@
 struct plot_sizer {
-    GPT_SPEC *spec;
-    GtkWidget *wb; /* width spin button */
-    GtkWidget *hb; /* height spin button */
-    GtkWidget *pb; /* preserve aspect button */
-    double ratio;  /* ratio width / height */
-    int busy;      /* guard against re-entrant callbacks */
+    plot_editor *ed; /* parent editor struct */
+    GtkWidget *pb;   /* preserve aspect button */
+    double ratio;    /* ratio width / height */
+    int busy;        /* guard against re-entrant callbacks */
 };
 
 static void adjust_plot_size (GtkWidget *w, struct plot_sizer *sizer)
@@ -16,37 +14,36 @@ static void adjust_plot_size (GtkWidget *w, struct plot_sizer *sizer)
     sizer->busy = 1;
 
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(sizer->pb))) {
+	/* preserve aspect ratio */
 	gint val = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(w));
+	GtkWidget *wb = sizer->ed->xpix_button;
+	GtkWidget *hb = sizer->ed->ypix_button;
 	double wval, hval;
 
-	if (w == sizer->wb) {
+	if (w == wb) {
 	    hval = floor(val / sizer->ratio);
-	    gtk_spin_button_set_value(GTK_SPIN_BUTTON(sizer->hb), hval);
+	    gtk_spin_button_set_value(GTK_SPIN_BUTTON(hb), hval);
 	} else {
 	    wval = floor(val * sizer->ratio);
-	    gtk_spin_button_set_value(GTK_SPIN_BUTTON(sizer->wb), wval);
+	    gtk_spin_button_set_value(GTK_SPIN_BUTTON(wb), wval);
 	}
     }
-
-    sizer->spec->xpix =
-	gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(sizer->wb));
-    sizer->spec->ypix =
-	gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(sizer->hb));
 
     sizer->busy = 0;
 }
 
-static void add_plot_size_setter (GtkWidget *vbox, GPT_SPEC *spec)
+static void add_plot_size_setter (GtkWidget *vbox, plot_editor *ed)
 {
     struct plot_sizer *sizer = g_malloc0(sizeof *sizer);
     const char *strs[] = {
 	N_("width (pixels)"), N_("height (pixels)")
     };
+    GPT_SPEC *spec = ed->spec;
     int xy[2] = {spec->xpix, spec->ypix};
     GtkWidget *table, *tmp, *sb;
     int i;
 
-    sizer->spec = spec;
+    sizer->ed = ed;
     sizer->ratio = spec->xpix / (double) spec->ypix;
 
     table = gtk_table_new(3, 3, FALSE);
@@ -57,13 +54,13 @@ static void add_plot_size_setter (GtkWidget *vbox, GPT_SPEC *spec)
     for (i=0; i<2; i++) {
 	tmp = gtk_label_new(_(strs[i]));
 	gtk_table_attach_defaults(GTK_TABLE(table), tmp, 0, 1, i, i+1);
-	sb = gtk_spin_button_new_with_range(100, 3000, 10);
+	sb = gtk_spin_button_new_with_range(100, 3000, 1);
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(sb), (double) xy[i]);
 	gtk_table_attach_defaults(GTK_TABLE(table), sb, 1, 2, i, i+1);
 	if (i == 0) {
-	    sizer->wb = sb;
+	    ed->xpix_button = sb;
 	} else {
-	    sizer->hb = sb;
+	    ed->ypix_button = sb;
 	}
     }
 
@@ -81,11 +78,11 @@ static void add_plot_size_setter (GtkWidget *vbox, GPT_SPEC *spec)
 
     /* the struct must outlive this function: tie its lifetime to
        the widgets that use it */
-    g_object_set_data_full(G_OBJECT(sizer->wb), "plot-sizer", sizer, g_free);
+    g_object_set_data_full(G_OBJECT(sizer->pb), "plot-sizer", sizer, g_free);
 
-    /* calls to do with preserving aspect */
-    g_signal_connect(G_OBJECT(sizer->wb), "value-changed",
+    /* calls to do with preserving aspect ratio */
+    g_signal_connect(G_OBJECT(ed->xpix_button), "value-changed",
                      G_CALLBACK(adjust_plot_size), sizer);
-    g_signal_connect(G_OBJECT(sizer->hb), "value-changed",
+    g_signal_connect(G_OBJECT(ed->xpix_button), "value-changed",
                      G_CALLBACK(adjust_plot_size), sizer);
 }
