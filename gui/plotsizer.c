@@ -7,6 +7,9 @@ struct plot_sizer {
 
 static void adjust_plot_size (GtkWidget *w, struct plot_sizer *sizer)
 {
+    GtkWidget *wb = sizer->ed->xpix_button;
+    GtkWidget *hb = sizer->ed->ypix_button;
+
     if (sizer->busy) {
 	return;
     }
@@ -16,16 +19,22 @@ static void adjust_plot_size (GtkWidget *w, struct plot_sizer *sizer)
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(sizer->pb))) {
 	/* preserve aspect ratio */
 	gint val = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(w));
-	GtkWidget *wb = sizer->ed->xpix_button;
-	GtkWidget *hb = sizer->ed->ypix_button;
-	double wval, hval;
 
 	if (w == wb) {
-	    hval = floor(val / sizer->ratio);
-	    gtk_spin_button_set_value(GTK_SPIN_BUTTON(hb), hval);
+	    gtk_spin_button_set_value(GTK_SPIN_BUTTON(hb),
+				      floor(val / sizer->ratio));
 	} else {
-	    wval = floor(val * sizer->ratio);
-	    gtk_spin_button_set_value(GTK_SPIN_BUTTON(wb), wval);
+	    gtk_spin_button_set_value(GTK_SPIN_BUTTON(wb),
+				      floor(val * sizer->ratio));
+	}
+    } else {
+	/* keep the ratio up to date for when preservation is
+	   switched back on */
+	gint xp = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(wb));
+	gint yp = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(hb));
+
+	if (xp > 0 && yp > 0) {
+	    sizer->ratio = xp / (double) yp;
 	}
     }
 
@@ -42,6 +51,12 @@ static void add_plot_size_setter (GtkWidget *vbox, plot_editor *ed)
     int xy[2] = {spec->xpix, spec->ypix};
     GtkWidget *table, *tmp, *sb;
     int i;
+
+    if (!plot_size_is_adjustable((png_plot *) spec->ptr)) {
+	/* leave the size buttons unset: nothing will be applied */
+	g_free(sizer);
+	return;
+    }
 
     sizer->ed = ed;
     sizer->ratio = spec->xpix / (double) spec->ypix;
@@ -83,6 +98,6 @@ static void add_plot_size_setter (GtkWidget *vbox, plot_editor *ed)
     /* calls to do with preserving aspect ratio */
     g_signal_connect(G_OBJECT(ed->xpix_button), "value-changed",
                      G_CALLBACK(adjust_plot_size), sizer);
-    g_signal_connect(G_OBJECT(ed->xpix_button), "value-changed",
+    g_signal_connect(G_OBJECT(ed->ypix_button), "value-changed",
                      G_CALLBACK(adjust_plot_size), sizer);
 }

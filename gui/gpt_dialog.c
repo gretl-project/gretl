@@ -1022,18 +1022,35 @@ static void try_adding_plotbars (GPT_SPEC *spec, plot_editor *ed)
     }
 }
 
+/* If the user has altered the size of the plot via the editor's
+   width and height buttons, record the new dimensions in the plot
+   spec: they take effect when the plot is redisplayed. The spec is
+   not touched before this point, so its current values are the ones
+   the buttons started out with -- except that the buttons will have
+   clamped them if they lie outside the permitted range, hence the
+   CLAMP calls.
+*/
+
 static void maybe_apply_size_change (plot_editor *ed)
 {
-    GtkSpinButton *sb;
+    GtkSpinButton *xb = GTK_SPIN_BUTTON(ed->xpix_button);
+    GtkSpinButton *yb = GTK_SPIN_BUTTON(ed->ypix_button);
+    double lo, hi;
     int xpix, ypix;
+    int x0, y0;
 
-    sb = GTK_SPIN_BUTTON(ed->xpix_button);
-    xpix = gtk_spin_button_get_value_as_int(sb);
-    sb = GTK_SPIN_BUTTON(ed->ypix_button);
-    ypix = gtk_spin_button_get_value_as_int(sb);
+    xpix = gtk_spin_button_get_value_as_int(xb);
+    ypix = gtk_spin_button_get_value_as_int(yb);
 
-    fprintf(stderr, "HERE orig size %d x %d, new %d x %d\n",
-	    ed->spec->xpix, ed->spec->ypix, xpix, ypix);
+    gtk_spin_button_get_range(xb, &lo, &hi);
+    x0 = CLAMP(ed->spec->xpix, (int) lo, (int) hi);
+    gtk_spin_button_get_range(yb, &lo, &hi);
+    y0 = CLAMP(ed->spec->ypix, (int) lo, (int) hi);
+
+    if (xpix != x0 || ypix != y0) {
+	ed->spec->xpix = xpix;
+	ed->spec->ypix = ypix;
+    }
 }
 
 static gboolean should_apply_changes (GtkWidget *w)
@@ -1766,7 +1783,7 @@ static int show_bars_check (GPT_SPEC *spec)
 
 #define bar_plot(c) (c == PLOT_BAR || c == PLOT_STACKED_BAR)
 
-// #define EXPERIMENTAL_PLOT_SIZER 1
+#define EXPERIMENTAL_PLOT_SIZER 1
 
 #ifdef EXPERIMENTAL_PLOT_SIZER
 # include "plotsizer.c"

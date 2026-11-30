@@ -72,6 +72,8 @@ int plot_get_coordinates (png_plot *plot,
 
 GPT_SPEC *plot_get_spec (png_plot *plot);
 
+gboolean plot_size_is_adjustable (png_plot *plot);
+
 void revise_distribution_plotspec (png_plot *plot, int d, int df1, int df2);
 
 void activate_plot_font_choice (png_plot *plot, const char *fontname);
