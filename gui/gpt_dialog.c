@@ -1783,7 +1783,7 @@ static int show_bars_check (GPT_SPEC *spec)
 
 #define bar_plot(c) (c == PLOT_BAR || c == PLOT_STACKED_BAR)
 
-#define EXPERIMENTAL_PLOT_SIZER 1
+// #define EXPERIMENTAL_PLOT_SIZER 1
 
 #ifdef EXPERIMENTAL_PLOT_SIZER
 # include "plotsizer.c"
