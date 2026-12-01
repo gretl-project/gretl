@@ -45,9 +45,10 @@ bundle bx = $result
 scalar cv = critical(t, $df, 0.025)
 matrix fcx = bx.fcast
 matrix sex = bx.fcse
+scalar a0 = bx.a0
 assert(bx.transform == "exponentiate")
-assert(maxr(abs(bx.lower - exp(log(fcx) - cv*sex))) < 1.0e-6 * maxr(fcx))
-assert(maxr(abs(bx.upper - exp(log(fcx) + cv*sex))) < 1.0e-6 * maxr(fcx))
+assert(maxr(abs(bx.lower - exp(log(fcx/a0) - cv*sex))) < 1.0e-6 * maxr(fcx))
+assert(maxr(abs(bx.upper - exp(log(fcx/a0) + cv*sex))) < 1.0e-6 * maxr(fcx))
 assert(minr(bx.lower) > 0)
 assert(minr(bx.fcast - bx.lower) > 0)
 assert(minr(bx.upper - bx.fcast) > 0)

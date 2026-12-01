@@ -173,6 +173,7 @@ static FITRESID *fit_resid_new_with_length (int n, int add_errs)
     }
 
     f->method = 0;
+    f->opt = OPT_NONE;
     f->model_ID = 0;
     f->asymp = 0;
     f->std = 0;
@@ -678,7 +679,7 @@ static void special_print_fc_stats (gretl_matrix *fc,
     fcs = forecast_stats(y, f, 0, fc->rows - 1, &n_used,
 			 OPT_O, &err);
     if (fcs != NULL) {
-	print_fcast_stats_matrix(fcs, n_used, OPT_NONE, prn);
+	print_fcast_stats_matrix(fcs, NULL, n_used, OPT_NONE, prn);
 	gretl_matrix_free(fcs);
     }
 }
@@ -2838,12 +2839,20 @@ static int check_exponentiate_option (MODEL *pmod, const DATASET *dset,
     int err = 0;
 
     if (opt & OPT_I) {
+	/* can't be combined with --integrate (for now) */
 	err = E_BADOPT;
     } else if (is_standard_diff(gretl_model_get_depvar(pmod), dset, NULL)) {
 	gretl_errmsg_set(_("fcast: the dependent variable is a first "
 			   "difference, not a log: did you mean "
 			   "--integrate?"));
 	err = E_BADOPT;
+    } else {
+	/* if we get a non-zero option parameter it must be in [1,3] */
+	int i = get_optval_int(FCAST, OPT_X, &err);
+
+	if (!err && (i < 0 || i > 3)) {
+	    err = E_INVARG;
+	}
     }
 
     return err;
@@ -3041,6 +3050,8 @@ static int real_get_fcast (FITRESID *fr, MODEL *pmod,
     if (err) {
 	return err;
     }
+
+    fr->method = fc.method;
 
     if (pmod->ci == NLS && fc.method == FC_STATIC) {
 	asy_errs = 1;
@@ -3626,6 +3637,22 @@ static void fr_adjust_sample (FITRESID *fr, int *ft1, int *ft2,
     }
 }
 
+/* Retrieve the log-scale base for constructing a confidence interval
+   for a level forecast obtained by exponentiating a log forecast. If a
+   bias correction (fr->a0) has been applied to the level point
+   forecast, @fc, it must be removed before taking the log.
+*/
+
+double exp_forecast_ci_base (double fc, const FITRESID *fr)
+{
+    if (!na(fr->a0) && fr->a0 != 1.0) {
+	/* undo bias correction */
+	return log(fc / fr->a0);
+    } else {
+	return log(fc);
+    }
+}
+
 /* Build a bundle holding the forecast results and make it available
    as $result. @f and @e are the (trimmed) forecast and forecast-error
    matrices, as saved for $fcast and $fcse; @e may be NULL. @alpha,
@@ -3654,9 +3681,10 @@ static void set_fcast_result_bundle (const gretl_matrix *f,
 	int et1 = gretl_matrix_get_t1(e);
 	double a2 = alpha / 2;
 	double cval, fx, ex;
-	/* for exponentiated forecasts the standard errors are on the
+	/* For exponentiated forecasts the standard errors are on the
 	   log scale, and the interval is formed on that scale and
-	   then exponentiated (as in text_print_forecast) */
+	   then exponentiated (as in text_print_forecast).
+	*/
 	int expon = (fr != NULL && (fr->opt & OPT_X));
 	gretl_matrix *lo, *hi;
 	int i, j, s;
@@ -3677,16 +3705,14 @@ static void set_fcast_result_bundle (const gretl_matrix *f,
 		    if (na(fx) || na(ex)) {
 			gretl_matrix_set(lo, i, j, NADBL);
 			gretl_matrix_set(hi, i, j, NADBL);
-		    } else {
-			if (expon) {
-			    double lfx = log(fx);
+		    } else if (expon) {
+			double lfx = exp_forecast_ci_base(fx, fr);
 
-			    gretl_matrix_set(lo, i, j, exp(lfx - cval * ex));
-			    gretl_matrix_set(hi, i, j, exp(lfx + cval * ex));
-			} else {
-			    gretl_matrix_set(lo, i, j, fx - cval * ex);
-			    gretl_matrix_set(hi, i, j, fx + cval * ex);
-			}
+			gretl_matrix_set(lo, i, j, exp(lfx - cval * ex));
+			gretl_matrix_set(hi, i, j, exp(lfx + cval * ex));
+		    } else {
+			gretl_matrix_set(lo, i, j, fx - cval * ex);
+			gretl_matrix_set(hi, i, j, fx + cval * ex);
 		    }
 		}
 	    }
@@ -3703,9 +3729,10 @@ static void set_fcast_result_bundle (const gretl_matrix *f,
     }
 
     if (!err) {
-	/* the forecast range proper, which can be narrower than the
+	/* The forecast range proper, which can be narrower than the
 	   range of @f (pre-forecast observations, or in the integrated
-	   case the extra initial observation) */
+	   case the extra initial observation).
+	*/
 	int bt1 = gretl_matrix_get_t1(f);
 	int bt2 = gretl_matrix_get_t2(f);
 
@@ -4314,28 +4341,31 @@ static int system_do_forecast (const char *str, void *ptr, int type,
     }
 
     if (!(opt & OPT_Q)) {
-	/* assemble and print per-equation forecasts */
-	gretlopt printopt = (opt & OPT_N)? OPT_N : OPT_NONE;
+	/* Assemble and print per-equation forecasts.  Note: OPT_N
+	   suppresses printing of forecast evaluation statistics, or
+	   OPT_T specifies that such statistics are the sole output.  We
+	   use the internal flag OPT_M to indicate the multi-equation
+	   case when OPT_T is given.
+	*/
+	gretlopt printopt = opt & (OPT_N | OPT_T);
+	int asy = (ci == VECM);
 	FITRESID *fr = NULL;
-	int i, asy;
-
-	asy = (ci == VECM);
+	int i;
 
 	fr = fit_resid_new_for_system(asy, dset, t1, t2, 0, &err);
 	if (err) {
 	    return err;
 	}
 
-    	if (asy) {
-	    /* asymptotic normal */
-	    fr->df = var->T;
-	} else {
-	    fr->df = df;
-	}
+	fr->df = asy ? var->T : df;
 
 	if ((opt & OPT_U) && *vname != '\0') {
 	    /* produce a plot */
 	    printopt |= OPT_P;
+	}
+	if (opt & OPT_T) {
+	    /* flag the multi case */
+	    printopt |= OPT_M;
 	}
 
 	for (i=imin; i<=imax && !err; i++) {
@@ -4377,7 +4407,7 @@ static int system_do_forecast (const char *str, void *ptr, int type,
  */
 
 int do_forecast (const char *str, DATASET *dset,
-		 gretlopt opt, PRN *prn)
+                 gretlopt opt, PRN *prn)
 {
     void *ptr;
     GretlObjType type;
@@ -4385,21 +4415,23 @@ int do_forecast (const char *str, DATASET *dset,
 
     ptr = get_last_model(&type);
     if (ptr == NULL) {
-	return E_BADSTAT;
+        return E_BADSTAT;
     }
 
     if ((opt & OPT_U) && dataset_is_panel(dset)) {
-	gretl_errmsg_set(_("Forecast plot not implemented for panel data"));
-	err = E_NOTIMP;
-    } else if ((opt & (OPT_R | OPT_I)) && type != GRETL_OBJ_EQN) {
-	/* "recursive", "integrate": single equations only */
-	err = E_BADOPT;
+        gretl_errmsg_set(_("Forecast plot not implemented for panel data"));
+        err = E_NOTIMP;
+    } else if ((opt & (OPT_R | OPT_I | OPT_X | OPT_L)) && type != GRETL_OBJ_EQN) {
+        /* "recursive", "integrate", "exponentiate" and "all-probs"
+	   are supported for single equations only.
+	*/
+        err = E_BADOPT;
     } else if (type == GRETL_OBJ_EQN) {
-	err = model_do_forecast(str, ptr, dset, opt, prn);
+        err = model_do_forecast(str, ptr, dset, opt, prn);
     } else if (type == GRETL_OBJ_SYS || type == GRETL_OBJ_VAR) {
-	err = system_do_forecast(str, ptr, type, dset, opt, prn);
+        err = system_do_forecast(str, ptr, type, dset, opt, prn);
     } else {
-	err = E_DATA;
+        err = E_DATA;
     }
 
     return err;
@@ -4865,8 +4897,12 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 		    yf += mod.coeff[i] * xit;
 		}
 	    }
-	    if (y != NULL && j < k - 1) {
-		y[t++] = yf;
+	    if (j < k - 1) {
+		if (y != NULL) {
+		    y[t] = yf;
+		}
+		/* advance to the next forecast period */
+		t++;
 	    }
 	}
 	fr->fitted[t] = yf;

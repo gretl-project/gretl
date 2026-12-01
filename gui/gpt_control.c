@@ -230,6 +230,7 @@ struct png_bounds_t {
 };
 
 static int get_png_bounds_info (png_bounds *bounds);
+static void resize_plot_canvas (png_plot *plot);
 
 #define PLOTSPEC_DETAILS_IN_MEMORY(s) (s->lines != NULL)
 
@@ -288,6 +289,19 @@ GPT_SPEC *plot_get_spec (png_plot *plot)
     return plot->spec;
 }
 
+/* Called by the plot editor: should it offer controls for setting the
+   pixel dimensions of the plot? Not for plots that are part of a
+   collection (they share a pixmap), for grid plots (which ignore the
+   scale factor), or for plots that lack a recorded size.
+*/
+
+gboolean plot_size_is_adjustable (png_plot *plot)
+{
+    return plot != NULL && plot->spec != NULL &&
+        !in_collection(plot) && plot->spec->code != PLOT_GRIDPLOT &&
+        plot->spec->xpix > 0 && plot->spec->ypix > 0;
+}
+
 /* called from calculator.c */
 
 GtkWidget *plot_get_shell (png_plot *plot)
@@ -325,12 +339,26 @@ void plot_get_pixel_dims (png_plot *plot,
 
 /* apparatus for graph toolbar */
 
+/* The plot editor can change the plot's dimensions, and both zooming
+   and rescaling are tied to the current image size, so these
+   operations are mutually exclusive with having the editor open.
+*/
+
+static gboolean plot_has_open_editor (png_plot *plot)
+{
+    png_plot *cur = plot_get_current(plot);
+
+    return plot->editor != NULL || (cur != NULL && cur->editor != NULL);
+}
+
 static void sensitize_scale_selector (png_plot *plot)
 {
     gboolean blocked = plot_is_zoomed(plot) ||
-        plot_not_editable(plot);
+        plot_not_editable(plot) || plot_has_open_editor(plot);
 
-    gtk_widget_set_sensitive(GTK_WIDGET(plot->scaler), !blocked);
+    if (plot->scaler != NULL) {
+        gtk_widget_set_sensitive(GTK_WIDGET(plot->scaler), !blocked);
+    }
 }
 
 static void graph_rescale_callback (GtkComboBox *cb, png_plot *plot)
@@ -2067,6 +2095,18 @@ void start_editing_png_plot (png_plot *plot)
             g_signal_connect_swapped(G_OBJECT(plot->editor), "destroy",
                                      G_CALLBACK(terminate_plot_positioning),
                                      plot);
+            /* this handler runs after gtk_widget_destroyed has
+               NULLed plot->editor, so zoom/rescale are re-enabled */
+            g_signal_connect_swapped(G_OBJECT(plot->editor), "destroy",
+                                     G_CALLBACK(sensitize_scale_selector),
+                                     plot);
+            if (plot_is_zooming(plot)) {
+                /* abandon any zoom selection in progress */
+                plot->status &= ~PLOT_ZOOMING;
+                gdk_window_set_cursor(plot->window, NULL);
+                gtk_statusbar_pop(GTK_STATUSBAR(plot->statusbar), plot->cid);
+            }
+            sensitize_scale_selector(plot);
         }
     }
 }
@@ -2407,6 +2447,10 @@ static void plot_do_rescale (png_plot *plot, double scale)
 {
     int err = 0;
 
+    if (plot_has_open_editor(plot)) {
+        return;
+    }
+
     plot = plot_get_current(plot);
 
     if (plot->spec->scale == scale) {
@@ -2473,8 +2517,13 @@ static void clear_labels (png_plot *plot)
 
 static void prepare_for_zoom (png_plot *plot)
 {
-    GdkCursor* cursor = gdk_cursor_new(GDK_CROSSHAIR);
+    GdkCursor* cursor;
 
+    if (plot_has_open_editor(plot)) {
+        return;
+    }
+
+    cursor = gdk_cursor_new(GDK_CROSSHAIR);
     if (cursor != NULL) {
         gdk_window_set_cursor(plot->window, cursor);
         gdk_cursor_unref(cursor);
@@ -2669,7 +2718,7 @@ static void build_plot_menu (png_plot *plot)
             i++;
             continue;
         }
-        if (plot_not_zoomable(plot) &&
+        if ((plot_not_zoomable(plot) || plot_has_open_editor(plot)) &&
             !strcmp(plot_items[i], "Zoom...")) {
             i++;
             continue;
@@ -2781,6 +2830,7 @@ static void build_plot_menu (png_plot *plot)
 int redisplay_edited_plot (png_plot *plot)
 {
     FILE *fp;
+    int old_w, old_h;
     int err = 0;
 
 #if GPDEBUG
@@ -2789,6 +2839,10 @@ int redisplay_edited_plot (png_plot *plot)
 
     /* get the actual target of the edit */
     plot = plot_get_current(plot);
+
+    /* note the current canvas size, in case the edit changes it */
+    old_w = plot->pixel_width;
+    old_h = plot->pixel_height;
 
     /* open file in which to dump plot specification */
     gnuplot_png_init(plot, &fp);
@@ -2813,6 +2867,17 @@ int redisplay_edited_plot (png_plot *plot)
 
     /* grab (possibly modified) data ranges */
     get_plot_ranges(plot, plot->spec->code);
+
+    /* get_plot_ranges() reads the bounds file for the new PNG and
+       updates plot->pixel_width and _height accordingly, which means
+       that render_png() will not notice a change of size. So if the
+       edit has altered the dimensions we must resize the canvas (and
+       hence the plot window) here. We don't want resize_png_plot()
+       since the bounds file has already been consumed.
+    */
+    if (plot->pixel_width != old_w || plot->pixel_height != old_h) {
+        resize_plot_canvas(plot);
+    }
 
     /* put the newly created PNG onto the plot canvas */
     return render_png(plot, PNG_REDISPLAY);
@@ -3219,6 +3284,26 @@ static void pixmap_sync (png_plot *plot)
 
 #endif
 
+/* Make the canvas (and, under GTK2, the pixmap) match the dimensions
+   currently recorded in @plot.
+*/
+
+static void resize_plot_canvas (png_plot *plot)
+{
+    gtk_widget_set_size_request(GTK_WIDGET(plot->canvas),
+                                plot->pixel_width, plot->pixel_height);
+#if GTK_MAJOR_VERSION == 2
+    g_object_unref(plot->pixmap);
+    plot->pixmap = gdk_pixmap_new(plot->window,
+                                  plot->pixel_width,
+                                  plot->pixel_height,
+                                  -1);
+    if (in_collection(plot)) {
+        pixmap_sync(plot);
+    }
+#endif
+}
+
 static int resize_png_plot (png_plot *plot, int width, int height,
                             int follower)
 {
@@ -3228,18 +3313,7 @@ static int resize_png_plot (png_plot *plot, int width, int height,
     plot->pixel_height = height;
 
     if (!follower) {
-        gtk_widget_set_size_request(GTK_WIDGET(plot->canvas),
-                                    plot->pixel_width, plot->pixel_height);
-#if GTK_MAJOR_VERSION == 2
-        g_object_unref(plot->pixmap);
-        plot->pixmap = gdk_pixmap_new(plot->window,
-                                      plot->pixel_width,
-                                      plot->pixel_height,
-                                      -1);
-        if (in_collection(plot)) {
-            pixmap_sync(plot);
-        }
-#endif
+        resize_plot_canvas(plot);
     }
 
     if (plot->status & (PLOT_DONT_ZOOM | PLOT_DONT_MOUSE)) {

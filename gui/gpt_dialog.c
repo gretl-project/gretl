@@ -124,6 +124,8 @@ struct plot_editor_ {
     GtkWidget *bars_check;
     GtkWidget *fontcheck;
     GtkWidget *barscombo;
+    GtkWidget *xpix_button;
+    GtkWidget *ypix_button;
 
     int gui_nlines;
     int gui_nlabels;
@@ -1020,6 +1022,37 @@ static void try_adding_plotbars (GPT_SPEC *spec, plot_editor *ed)
     }
 }
 
+/* If the user has altered the size of the plot via the editor's
+   width and height buttons, record the new dimensions in the plot
+   spec: they take effect when the plot is redisplayed. The spec is
+   not touched before this point, so its current values are the ones
+   the buttons started out with -- except that the buttons will have
+   clamped them if they lie outside the permitted range, hence the
+   CLAMP calls.
+*/
+
+static void maybe_apply_size_change (plot_editor *ed)
+{
+    GtkSpinButton *xb = GTK_SPIN_BUTTON(ed->xpix_button);
+    GtkSpinButton *yb = GTK_SPIN_BUTTON(ed->ypix_button);
+    double lo, hi;
+    int xpix, ypix;
+    int x0, y0;
+
+    xpix = gtk_spin_button_get_value_as_int(xb);
+    ypix = gtk_spin_button_get_value_as_int(yb);
+
+    gtk_spin_button_get_range(xb, &lo, &hi);
+    x0 = CLAMP(ed->spec->xpix, (int) lo, (int) hi);
+    gtk_spin_button_get_range(yb, &lo, &hi);
+    y0 = CLAMP(ed->spec->ypix, (int) lo, (int) hi);
+
+    if (xpix != x0 || ypix != y0) {
+	ed->spec->xpix = xpix;
+	ed->spec->ypix = ypix;
+    }
+}
+
 static gboolean should_apply_changes (GtkWidget *w)
 {
     return w != NULL && gtk_widget_is_sensitive(w);
@@ -1035,6 +1068,10 @@ static void apply_gpt_changes (GtkWidget *w, plot_editor *ed)
     int suppress_y2 = 0;
     gchar *s;
     int i, k, err = 0;
+
+    if (ed->xpix_button != NULL && ed->ypix_button != NULL) {
+	maybe_apply_size_change(ed);
+    }
 
     for (i=0; i<NTITLES; i++) {
 	if (ed->gpt_titles[i].widget != NULL) {
@@ -1746,6 +1783,12 @@ static int show_bars_check (GPT_SPEC *spec)
 
 #define bar_plot(c) (c == PLOT_BAR || c == PLOT_STACKED_BAR)
 
+// #define EXPERIMENTAL_PLOT_SIZER 1
+
+#ifdef EXPERIMENTAL_PLOT_SIZER
+# include "plotsizer.c"
+#endif
+
 static void gpt_tab_main (plot_editor *ed, GPT_SPEC *spec)
 {
     static const char *basic_key_strings[] = {
@@ -2008,6 +2051,10 @@ static void gpt_tab_main (plot_editor *ed, GPT_SPEC *spec)
 	gtk_widget_show(hsep);
 	add_boxcolor_selector(tbl, TAB_MAIN_COLS, &rows, ed->notebook);
     }
+
+#ifdef EXPERIMENTAL_PLOT_SIZER
+    add_plot_size_setter(vbox, ed);
+#endif
 }
 
 static void linetitle_callback (GtkWidget *w, plot_editor *ed)
@@ -3742,6 +3789,8 @@ static plot_editor *plot_editor_new (GPT_SPEC *spec)
     ed->bars_check = NULL;
     ed->fontcheck = NULL;
     ed->barscombo = NULL;
+    ed->xpix_button = NULL;
+    ed->ypix_button = NULL;
 
     ed->gui_nlines = ed->gui_nlabels = ed->gui_narrows = 0;
 

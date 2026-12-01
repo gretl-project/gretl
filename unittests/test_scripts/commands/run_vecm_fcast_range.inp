@@ -1,0 +1,17 @@
+set verbose off
+open denmark.gdt
+smpl 1974:1 1984:4
+vecm 2 1 LRM LRY
+smpl full
+set assert stop
+
+fcast 1985:1 1987:3 --quiet --plot=none
+bundle b1 = $result
+
+fcast 1984:1 1987:3 --quiet --plot=none
+bundle b2 = $result
+
+# the differences here should be all-zero
+matrix check = b2.fcast[5:15,] - b1.fcast
+assert(max(abs(check)) == 0)
+

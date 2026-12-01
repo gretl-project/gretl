@@ -89,6 +89,8 @@ void forecast_matrix_cleanup (void);
 
 const char *get_forecast_yname (const FITRESID *fr);
 
+double exp_forecast_ci_base (double fc, const FITRESID *fr);
+
 #ifdef  __cplusplus
 }
 #endif

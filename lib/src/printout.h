@@ -87,7 +87,8 @@ int text_print_forecast (const FITRESID *fr, DATASET *dset,
 int csv_print_forecast (const FITRESID *fr, const DATASET *dset,
 			PRN *prn);
 
-int print_fcast_stats_matrix (const gretl_matrix *m, int T,
+int print_fcast_stats_matrix (const gretl_matrix *m,
+			      const char *vname, int T,
 			      gretlopt opt, PRN *prn);
 
 void print_iter_info (int iter, double crit, int type, int k, 
