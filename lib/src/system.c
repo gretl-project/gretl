@@ -412,7 +412,7 @@ equation_system_new (int method, const char *name, int *err)
     sys->E = sys->S = NULL;
     sys->yhat = NULL;
 
-    sys->Gamma = NULL;
+    sys->Gamma = sys->G = NULL;
     sys->A = sys->B = NULL;
     sys->F = sys->Sr = NULL;
 
@@ -465,39 +465,33 @@ static void system_clear_results (equation_system *sys)
     if (sys->b != NULL) {
         gretl_matrix_replace(&sys->b, NULL);
     }
-
     if (sys->vcv != NULL) {
         gretl_matrix_replace(&sys->vcv, NULL);
     }
-
     if (sys->S != NULL) {
         gretl_matrix_replace(&sys->S, NULL);
     }
-
     if (sys->E != NULL) {
         gretl_matrix_replace(&sys->E, NULL);
     }
-
     if (sys->yhat != NULL) {
         gretl_matrix_replace(&sys->yhat, NULL);
     }
-
     if (sys->Gamma != NULL) {
         gretl_matrix_replace(&sys->Gamma, NULL);
     }
-
+    if (sys->G != NULL) {
+        gretl_matrix_replace(&sys->G, NULL);
+    }
     if (sys->B != NULL) {
         gretl_matrix_replace(&sys->B, NULL);
     }
-
     if (sys->A != NULL) {
         gretl_matrix_replace(&sys->A, NULL);
     }
-
     if (sys->Sr != NULL) {
         gretl_matrix_replace(&sys->Sr, NULL);
     }
-
     if (sys->F != NULL) {
         gretl_matrix_replace(&sys->F, NULL);
     }
@@ -3073,12 +3067,13 @@ static int system_add_yhat_matrix (equation_system *sys)
     gretl_matrix_set_t2(sys->yhat, sys->t2);
 
     for (i=0; i<sys->neqns; i++) {
-        s = 0;
-        for (t=sys->t1; t<=sys->t2; t++) {
-            x = sys->models[i]->yhat[t];
-            gretl_matrix_set(sys->yhat, s++, i, x);
+	MODEL *pmod = sys->models[i];
+
+        for (t=sys->t1, s=0; t<=sys->t2; t++, s++) {
+            x = pmod->yhat[t];
+            gretl_matrix_set(sys->yhat, s, i, x);
         }
-        k += sys->models[i]->ncoeff;
+        k += pmod->ncoeff;
     }
 
     k -= system_n_restrictions(sys);
@@ -3778,25 +3773,40 @@ static int get_col_and_lag (int vnum, const equation_system *sys,
     return err;
 }
 
+static int system_ensure_Gamma_inverse (equation_system *sys)
+{
+    int err = 0;
+
+    if (sys->G == NULL) {
+	sys->G = gretl_matrix_copy(sys->Gamma);
+	if (sys->G == NULL) {
+	    err = E_ALLOC;
+	} else {
+	    err = gretl_SVD_invert_matrix(sys->G);
+	}
+    }
+
+    return err;
+}
+
 /* reduced-form error covariance matrix */
 
-static int
-sys_add_RF_covariance_matrix (equation_system *sys, int n)
+static int sys_add_RF_covariance_matrix (equation_system *sys,
+					 int n)
 {
-    gretl_matrix *G = NULL, *S = NULL;
+    gretl_matrix *S = NULL;
     int err = 0;
 
     if (!gretl_is_identity_matrix(sys->Gamma)) {
-        G = gretl_matrix_copy(sys->Gamma);
-        if (G == NULL) {
-            return E_ALLOC;
+	err = system_ensure_Gamma_inverse(sys);
+        if (err) {
+            return err;
         }
     }
 
     if (n > sys->S->rows) {
         S = gretl_zero_matrix_new(n, n);
         if (S == NULL) {
-            gretl_matrix_free(G);
             return E_ALLOC;
         }
         gretl_matrix_inscribe_matrix(S, sys->S, 0, 0, GRETL_MOD_NONE);
@@ -3804,19 +3814,14 @@ sys_add_RF_covariance_matrix (equation_system *sys, int n)
 
     sys->Sr = gretl_matrix_alloc(n, n);
     if (sys->Sr == NULL) {
-        gretl_matrix_free(G);
         gretl_matrix_free(S);
         return E_ALLOC;
     }
 
-    if (G != NULL) {
-        err = gretl_SVD_invert_matrix(G);
-        if (!err) {
-            err = gretl_matrix_qform(G, GRETL_MOD_NONE,
-                                     (S != NULL)? S : sys->S,
-                                     sys->Sr, GRETL_MOD_NONE);
-        }
-        gretl_matrix_free(G);
+    if (sys->G != NULL) {
+	err = gretl_matrix_qform(sys->G, GRETL_MOD_NONE,
+				 (S != NULL)? S : sys->S,
+				 sys->Sr, GRETL_MOD_NONE);
     } else {
         gretl_matrix_copy_values(sys->Sr, (S != NULL)? S : sys->S);
     }
@@ -3968,7 +3973,6 @@ static int sys_add_structural_form (equation_system *sys,
 }
 
 static gretl_matrix *sys_companion_matrix (equation_system *sys,
-                                           const gretl_matrix *G,
                                            int *err)
 {
     int m = sys->A->rows;
@@ -3978,13 +3982,13 @@ static gretl_matrix *sys_companion_matrix (equation_system *sys,
 
     /* Use reduced-form lag coefficients: G is Gamma^{-1},
        or NULL if Gamma is the identity matrix. */
-    if (G != NULL) {
+    if (sys->G != NULL) {
         R = gretl_matrix_alloc(m, n);
         if (R == NULL) {
             *err = E_ALLOC;
             return NULL;
         }
-        *err = gretl_matrix_multiply(G, sys->A, R);
+        *err = gretl_matrix_multiply(sys->G, sys->A, R);
         if (*err) {
             gretl_matrix_free(R);
             return NULL;
@@ -4015,7 +4019,6 @@ static gretl_matrix *sys_companion_matrix (equation_system *sys,
 }
 
 static gretl_matrix *sys_get_fcast_se (equation_system *sys,
-                                       const gretl_matrix *G,
                                        int periods, int *err)
 {
     int n = sys->neqns + sys->nidents;
@@ -4037,7 +4040,7 @@ static gretl_matrix *sys_get_fcast_se (equation_system *sys,
         return NULL;
     }
 
-    C = sys_companion_matrix(sys, G, err);
+    C = sys_companion_matrix(sys, err);
     if (*err) {
         return NULL;
     }
@@ -4099,38 +4102,40 @@ static gretl_matrix *sys_get_fcast_se (equation_system *sys,
     return se;
 }
 
-static int sys_add_fcast_variance (equation_system *sys, gretl_matrix *F,
-                                   const gretl_matrix *G, int n_static)
+static int sys_add_fcast_variance (equation_system *sys,
+                                   int n_static)
 {
     gretl_matrix *se = NULL;
     double ftj, vti;
-    int n = sys->neqns + sys->nidents;
-    int k = F->rows - n_static;
+    int neq = sys->neqns + sys->nidents;
+    int nr = sys->F->rows;
+    int k = nr - n_static;
     int i, j, s;
     int err = 0;
 
     if (k > 0) {
-        se = sys_get_fcast_se(sys, G, k, &err);
+        se = sys_get_fcast_se(sys, k, &err);
         if (err) {
             goto bailout;
         }
     }
 
-    for (j=0; j<n; j++) {
-        for (s=0; s<F->rows; s++) {
-            ftj = gretl_matrix_get(F, s, j);
+    for (j=0; j<neq; j++) {
+        for (s=0; s<nr; s++) {
+            ftj = gretl_matrix_get(sys->F, s, j);
             if (na(ftj)) {
-                gretl_matrix_set(F, s, n + j, NADBL);
+                gretl_matrix_set(sys->F, s, neq + j, NADBL);
             } else {
                 i = s - n_static;
                 if (i < 0) {
                     /* Reduced-form variance also applies to
-                       variables defined by identities. */
+                       variables defined by identities.
+		    */
                     vti = sqrt(gretl_matrix_get(sys->Sr, j, j));
                 } else {
                     vti = gretl_matrix_get(se, i, j);
                 }
-                gretl_matrix_set(F, s, n + j, vti);
+                gretl_matrix_set(sys->F, s, neq + j, vti);
             }
         }
     }
@@ -4142,15 +4147,17 @@ static int sys_add_fcast_variance (equation_system *sys, gretl_matrix *F,
  bailout:
 
     if (err) {
-        for (i=0; i<n; i++) {
-            for (s=0; s<F->rows; s++) {
-                gretl_matrix_set(F, s, n + i, NADBL);
+        for (i=0; i<neq; i++) {
+            for (s=0; s<nr; s++) {
+                gretl_matrix_set(sys->F, s, neq + i, NADBL);
             }
         }
     }
 
     return err;
 }
+
+#if 0 /* Note: unused as of 2026-12-01 */
 
 /* Experimental: generate "fitted values " (in-sample, prior to the
    forecast period) for variables that do not appear on the left-hand
@@ -4164,7 +4171,6 @@ gretl_matrix *sys_get_fitted_values (equation_system *sys,
                                      int *err)
 {
     gretl_matrix *F = NULL;
-    gretl_matrix *G = NULL;
     gretl_matrix *yl = NULL, *x = NULL;
     gretl_matrix *y = NULL, *yh = NULL;
     const int *ylist = sys->ylist;
@@ -4188,14 +4194,8 @@ gretl_matrix *sys_get_fitted_values (equation_system *sys,
 #endif
 
     if (!gretl_is_identity_matrix(sys->Gamma)) {
-        G = gretl_matrix_copy(sys->Gamma);
-        if (G == NULL) {
-            *err = E_ALLOC;
-        } else {
-            *err = gretl_SVD_invert_matrix(G);
-        }
+	*err = system_ensure_Gamma_inverse(sys);
         if (*err) {
-            gretl_matrix_free(G);
             return NULL;
         }
     }
@@ -4276,8 +4276,8 @@ gretl_matrix *sys_get_fitted_values (equation_system *sys,
             gretl_vector_set(sys->F, s, NADBL);
         } else {
             /* multiply by Gamma^{-1} */
-            if (G != NULL) {
-                gretl_matrix_multiply(G, y, yh);
+            if (sys->G != NULL) {
+                gretl_matrix_multiply(sys->G, y, yh);
             } else {
                 gretl_matrix_multiply(sys->Gamma, y, yh);
             }
@@ -4291,7 +4291,6 @@ gretl_matrix *sys_get_fitted_values (equation_system *sys,
     gretl_matrix_free(yh);
     gretl_matrix_free(yl);
     gretl_matrix_free(x);
-    gretl_matrix_free(G);
 
     if (*err) {
         gretl_matrix_free(F);
@@ -4307,6 +4306,8 @@ gretl_matrix *sys_get_fitted_values (equation_system *sys,
 
     return F;
 }
+
+#endif /* unused */
 
 /* trim the first sys->order rows off sys->F */
 
@@ -4336,7 +4337,6 @@ static int sys_add_forecast (equation_system *sys,
                              const DATASET *dset,
                              gretlopt opt)
 {
-    gretl_matrix *G = NULL;
     gretl_matrix *yl = NULL, *x = NULL;
     gretl_matrix *y = NULL, *yh = NULL;
     const int *ylist = sys->ylist;
@@ -4364,14 +4364,8 @@ static int sys_add_forecast (equation_system *sys,
 #endif
 
     if (!gretl_is_identity_matrix(sys->Gamma)) {
-        G = gretl_matrix_copy(sys->Gamma);
-        if (G == NULL) {
-            err = E_ALLOC;
-        } else {
-            err = gretl_SVD_invert_matrix(G);
-        }
+	err = system_ensure_Gamma_inverse(sys);
         if (err) {
-            gretl_matrix_free(G);
             return err;
         }
     }
@@ -4502,8 +4496,8 @@ static int sys_add_forecast (equation_system *sys,
             }
         } else {
             /* multiply by Gamma^{-1} */
-            if (G != NULL) {
-                gretl_matrix_multiply(G, y, yh);
+            if (sys->G != NULL) {
+                gretl_matrix_multiply(sys->G, y, yh);
             } else {
                 gretl_matrix_multiply(sys->Gamma, y, yh);
             }
@@ -4537,10 +4531,8 @@ static int sys_add_forecast (equation_system *sys,
 #endif
 
     if (!err) {
-        sys_add_fcast_variance(sys, sys->F, G, tdyn - t1);
+        sys_add_fcast_variance(sys, tdyn - t1);
     }
-
-    gretl_matrix_free(G);
 
 #if SYSDEBUG
     gretl_matrix_print(sys->F, "sys->F, with variance");

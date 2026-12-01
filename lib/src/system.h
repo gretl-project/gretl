@@ -89,10 +89,11 @@ struct equation_system_ {
     gretl_matrix *q;            /* RHS of any linear restrictions */  
     gretl_matrix *E;            /* residuals, all equations */
     gretl_matrix *yhat;         /* fitted values, all equations */
-    gretl_matrix *Gamma;        /* structural form Gamma matrix (endog + identities)*/
+    gretl_matrix *Gamma;        /* structural form Gamma matrix (endog + identities) */
     gretl_matrix *B;            /* structural form B matrix (exogenous) */
     gretl_matrix *A;            /* structural form A matrix (lagged endogenous) */
     gretl_matrix *F;            /* forecast matrix */
+    gretl_matrix *G;            /* inverse of Gamma, when required */
     gretl_matrix *Sr;           /* reduced-form error covariance matrix */
     MODEL **models;             /* set of pointers to per-equation models */
     liml_data *ldata;           /* extra info from LIML estimation */
