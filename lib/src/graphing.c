@@ -9836,6 +9836,11 @@ int gnuplot_process_input (const char *literal, gretlopt opt, PRN *prn)
         maybe_record_alpha(OPT_E);
     }
 
+    err = maybe_set_plot_size(opt);
+    if (err) {
+	return err;
+    }
+
     /* open our own file for writing */
     fq = open_plot_input_file(PLOT_USER, 0, &err);
 
