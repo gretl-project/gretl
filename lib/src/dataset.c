@@ -6615,22 +6615,27 @@ static int get_square_parent_name (const char *s, char *targ,
 
     *targ = '\0';
 
-    if (*s == '=' && (p = strstr(s, "squared")) != NULL) {
+    if (*s == '=' && (p = strstr(s, " squared")) != NULL) {
 	/* "= PARENT squared" */
 	s++;
 	s += strspn(s, " ");
 	n1 = gretl_namechar_spn(s);
-	n2 = p - s - 1;
+	n2 = p - s;
 	if (n1 > 0 && n1 < VNAMELEN && n2 == n1) {
 	    strncat(targ, s, n1);
 	    ret = 1;
 	}
     } else if (strchr(s, '^') != NULL) {
-	/* "PARENT^2" */
+	/* "PARENT^2" (possibly with embedded spaces) */
 	n1 = gretl_namechar_spn(s);
 	if (n1 > 0 && n1 < VNAMELEN) {
 	    p = s + n1;
-	    if (!strcmp(p, "^2")) {
+	    p += strspn(p, " ");
+	    if (*p == '^') {
+		p++;
+		p += strspn(p, " ");
+	    }
+	    if (!strcmp(p, "2")) {
 		strncat(targ, s, n1);
 		ret = 1;
 	    }
@@ -6707,12 +6712,18 @@ static int resize_listinfo_matrix (gretl_matrix *m)
     return err;
 }
 
-static int get_iact_column (gretl_matrix *m, int i, int *err)
+/* Find a pair of adjacent columns (starting at column 3, 0-based) that
+   is free in both rows @r1 and @r2 (0-based; the rows of the two
+   "parents" of an interaction term), expanding the matrix if need be.
+*/
+
+static int get_iact_column (gretl_matrix *m, int r1, int r2, int *err)
 {
     int j;
 
-    for (j=3; j<m->cols; j+=2) {
-	if (gretl_matrix_get(m, i, j) == 0) {
+    for (j=3; j+1<m->cols; j+=2) {
+	if (gretl_matrix_get(m, r1, j) == 0 &&
+	    gretl_matrix_get(m, r2, j) == 0) {
 	    return j;
 	}
     }
@@ -6720,6 +6731,23 @@ static int get_iact_column (gretl_matrix *m, int i, int *err)
     /* looks like we need more columns */
     *err = resize_listinfo_matrix(m);
     return *err ? -1 : m->cols - 2;
+}
+
+/* Is the series at (1-based) list position @p already recorded in @m
+   as a square or interaction term derived from the series at position
+   @i? Used to prevent two identical series (e.g. a dummy and its
+   square) from each being classed as a derived term of the other.
+*/
+
+static int is_child_of (const gretl_matrix *m, int p, int i)
+{
+    if (gretl_matrix_get(m, p-1, 0) != 0) {
+	return 0; /* still primary */
+    }
+
+    return gretl_matrix_get(m, p-1, 2) == i ||
+	gretl_matrix_get(m, p-1, 3) == i ||
+	gretl_matrix_get(m, p-1, 4) == i;
 }
 
 /* The (optionally) "condensed" version of the listinfo_matrix includes
@@ -6871,7 +6899,7 @@ static gretl_matrix *linfo_matrix_via_labels (const int *list,
 		gretl_matrix_set(ret, i-1, 3, ia1);
 		gretl_matrix_set(ret, i-1, 4, ia2);
 		/* we may need to expand the number of columns */
-		iacol = get_iact_column(ret, i, err);
+		iacol = get_iact_column(ret, ia1-1, ia2-1, err);
 		if (!*err) {
 		    /* insert cross references in parents' rows */
 		    gretl_matrix_set(ret, ia1-1, iacol, ia2);
@@ -6942,7 +6970,9 @@ static gretl_matrix *linfo_matrix_via_data (const int *list,
 	}
 	for (j=1; j<=n && !matched; j++) {
 	    vj = list[j];
-	    if (j == i || vj == 0) continue;
+	    if (j == i || vj == 0 || is_child_of(ret, j, i)) {
+		continue;
+	    }
 	    if (validate_relationship(vj, vi, 0, dset)) {
 		/* mark this series as non-primary, square */
 		gretl_matrix_set(ret, i-1, pcol, 0);
@@ -6953,14 +6983,16 @@ static gretl_matrix *linfo_matrix_via_data (const int *list,
 	    }
 	    for (k=1; k<=n && !matched; k++) {
 		vk = list[k];
-		if (k == i || k == j || vk == 0) continue;
+		if (k == i || k == j || vk == 0 || is_child_of(ret, k, i)) {
+		    continue;
+		}
 		if (validate_relationship(vj, vk, vi, dset)) {
 		    /* mark this series as non-primary, interaction */
 		    gretl_matrix_set(ret, i-1, pcol, 0);
 		    gretl_matrix_set(ret, i-1, 3, j);
 		    gretl_matrix_set(ret, i-1, 4, k);
 		    /* we may need to expand the number of columns */
-		    iacol = get_iact_column(ret, i, err);
+		    iacol = get_iact_column(ret, j-1, k-1, err);
 		    if (!*err) {
 			/* insert cross references in parents' rows */
 			gretl_matrix_set(ret, j-1, iacol, k);
