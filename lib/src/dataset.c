@@ -6793,29 +6793,16 @@ static int condense_listinfo_matrix (gretl_matrix **pm,
 	}
     }
 
-    if (n == m->rows) {
-#if 0 /* not ready yet */
-	char **S;
-	int serr = 0;
-
-	for (i=0; i<m->rows; i++) {
-	    m->val[i] = 1.0 + i;
-	}
-	S = gretl_list_get_names_array(list, dset, &serr);
-	if (S != NULL) {
-	    gretl_matrix_set_rownames(m, S);
-	}
-#endif
-	/* nothing more to be done */
-	return 0;
-    }
-
     mc = gretl_matrix_alloc(n, m->cols);
     if (mc == NULL) {
 	return E_ALLOC;
     }
 
     S = strings_array_new(n);
+    if (S == NULL) {
+	gretl_matrix_free(mc);
+	return E_ALLOC;
+    }
 
     ic = 0;
     for (i=0; i<m->rows; i++) {
