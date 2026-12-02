@@ -1,0 +1,74 @@
+/*
+  _listinfo() with the "rely on data" option (2): check that
+  (a) a series that is a parent in several interactions retains
+  all of the cross references, and (b) two identical series with
+  0/1 values are not each classified as the square of the other.
+*/
+clear
+set verbose off
+set assert stop
+
+# Given: a parent (a) that features in two interactions, plus a square
+nulldata 50
+set seed 1
+series a = normal()
+series b = normal()
+series c = normal()
+series ab = a*b
+series ac = a*c
+series bc = b*c
+series a2 = a^2
+list L = a b c ab ac bc a2
+
+# When
+matrix m = _listinfo(L, 2)
+
+# Then: 'a' (row 1) has partner/interaction pairs (b,ab) and (c,ac)
+assert(rows(m) == 7)
+assert(cols(m) >= 7)
+
+# (the interaction cross-references may sit in any column pair >= 4)
+assert(sumr(m[1,4:cols(m)] .= 2) == 1 && sumr(m[1,4:cols(m)] .= 4) == 1)
+assert(sumr(m[1,4:cols(m)] .= 3) == 1 && sumr(m[1,4:cols(m)] .= 5) == 1)
+# 'b' (row 2) has (a,ab) and (c,bc)
+assert(sumr(m[2,4:cols(m)] .= 1) == 1 && sumr(m[2,4:cols(m)] .= 4) == 1)
+assert(sumr(m[2,4:cols(m)] .= 3) == 1 && sumr(m[2,4:cols(m)] .= 6) == 1)
+# primaries are a, b, c only; a2 is the square of a
+assert(m[,1] == {1;1;1;0;0;0;0})
+assert(m[1,3] == 7 && m[7,3] == 1)
+# interaction rows point to their sources
+assert(m[4,4] == 1 && m[4,5] == 2)
+assert(m[5,4] == 1 && m[5,5] == 3)
+assert(m[6,4] == 2 && m[6,5] == 3)
+
+# Given: two identical dummies
+series d1 = (index > 25)
+series d2 = d1
+list D = d1 d2
+
+# When
+matrix md = _listinfo(D, 2)
+matrix mc = _listinfo(D, 3)
+
+# Then: exactly one is primary, and condensed output is non-empty
+assert(sum(md[,1]) == 1)
+assert(rows(mc) == 1)
+assert(md[,2] == {1;1})
+
+# Given: a large sample, where x^2 (via pow) need not be bit-identical
+# to x*x, plus an interaction
+nulldata 10000
+set seed 1
+series x = normal()
+series y = normal()
+series xsq = x^2
+series xy = x*y
+list L = x y xsq xy
+
+# When
+matrix m = _listinfo(L, 2)
+
+# Then: the square and the interaction are both recognized
+assert(m[,1] == {1;1;0;0})
+assert(m[1,3] == 3 && m[3,3] == 1)
+assert(m[4,4] == 1 && m[4,5] == 2)
