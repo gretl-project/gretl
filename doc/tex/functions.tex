@@ -249,6 +249,138 @@ above could be invoked with just two arguments, corresponding to
 \texttt{y} and \texttt{X}; implicitly \texttt{p} = 1, \texttt{c} = 1
 and \texttt{quiet} is false.
 
+\subsection{Functions with many parameters}
+
+In some cases, it may be necessary to write functions with many
+parameters. This may make scripts that use such functions difficult to
+read, since the actual parameters the function receives are difficult
+to spot for the human eye. For example, if you had defined a function
+\cmd{myfunc} that takes eight scalar parameters with suitable
+defaults, the calls
+\begin{code}
+  a = myfunc(3)
+  c = myfunc(1,,3)
+\end{code}
+are relatively easy to decipher, but something like
+\begin{code}
+  x = myfunc(,,,4,,1.0e-4,,20)
+\end{code}
+is decidedly less obvious.
+
+Some languages obviate these difficulties by defining ``named
+parameters''. In \app{R}, for example, you can call
+\begin{code}
+  mymodel <- arima(x, method="CSS");
+\end{code}
+without having to worry about placing the string \cmd{"CSS"} in the
+right place.
+
+In Gretl, we don't have named parameters, but an idiomatic construct
+using bundles is very often used to achieve the same effect, with some
+extra advantages. Consider for example the following function:
+\begin{code}
+function scalar silly_pos(scalar a[2], scalar b[1], int tense[1], bool exclam[FALSE])
+    scalar ret = a^b
+    if tense == 1
+        string verb = "is"
+    elif tense == 2
+        string verb = "was"
+    elif tense == 3
+        string verb = "will be"
+    endif
+    
+    msg = sprintf("%g^%g %s %g%s\n", a, b, verb, ret, 
+      exclam ? "!" : "")
+        
+    print msg
+    return ret
+end function
+\end{code}
+
+The name \cmd{silly\_pos} comes from the fact that this is a rather
+silly function, which uses positional parameters only. It returns a
+scalar and prints out a message as a side effect. For example, the
+calls
+\begin{code}
+  silly_pos()
+  silly_pos(3, 2, 3)
+  silly_pos(,,,1)
+\end{code}
+produce the following output:
+\begin{code}
+  2^1 is 2
+  3^2 will be 9
+  2^1 is 2!  
+\end{code}
+Note that the third parameter determines the tense of the verb used in
+the printout, and the fourth one adds an optional exclamation mark at
+the end. The third call, for example, uses all the defaults except for
+the exclamation.
+
+The same function can be rewritten as
+\begin{code}
+function scalar silly(bundle user_args[null])
+    # process args
+    if !exists(user_args)
+        a = 2
+        b = 1
+        tense = "present"
+        exclam = FALSE
+    else
+        a      = inbundle(user_args, "base") ? user_args.base : 2
+        b      = inbundle(user_args, "expon") ? user_args.expon : 1
+        tense  = inbundle(user_args, "tense") ? user_args.tense : "present"
+        exclam = inbundle(user_args, "exclam") ? user_args.exclam : FALSE
+    endif
+    
+    scalar ret = a^b
+    if tense == "present"
+        string verb = "is"
+    elif tense == "past"
+        string verb = "was"
+    elif tense == "future"
+        string verb = "will be"
+    endif
+    
+    msg = sprintf("%g^%g %s %g%s", a, b, verb, ret, 
+      exclam ? "!" : "")
+        
+    print msg
+    return ret
+end function
+\end{code}
+and the three calls equivalent to the ones shown above would be
+\begin{code}
+silly()
+silly(_(base=3, expon=2, tense="future"))
+silly(_(exclam=TRUE))
+\end{code}
+where the bundle constructor \cmd{\_()} was used. To be more explicit,
+the only argument to the \cmd{silly()} function is an optional
+bundle. It is the responsibility of the function to retrieve all the
+necessary information from the incoming bundle, handling the defaults
+in a sensible way.
+
+This idiom has the advantage, compared to named arguments, that one
+can store an argument bundle as a named variable and use it repeatedly
+to call the function, making only the necessary adjustments. For
+example, something like
+\begin{code}
+  bundle args = empty
+  silly(args)
+  args.expon = 10
+  silly(args)
+  args.tense = "past"
+  args.exclam = 1
+  silly(args)
+\end{code}
+produces
+\begin{code}
+2^1 is 2
+2^10 is 1024
+2^10 was 1024!
+\end{code}
+
 \subsection{Functions taking no parameters}
 
 You may define a function that has no parameters (these are called
