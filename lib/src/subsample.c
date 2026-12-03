@@ -1299,6 +1299,7 @@ static int make_random_mask (const char *s, const char *oldmask,
     gretl_matrix *v = NULL;
     int oldn, subn;
     int i, j;
+    int imax = 0;
     int err = 0;
 
     /* how many cases are requested? */
@@ -1308,8 +1309,9 @@ static int make_random_mask (const char *s, const char *oldmask,
 	err = E_INVARG;
     } else if (oldmask != NULL) {
 	/* dataset is already sub-sampled */
+	imax = submask_length(oldmask);
 	oldn = 0;
-	for (i=0; i<dset->n; i++) {
+	for (i=0; i<imax; i++) {
 	    if (oldmask[i]) {
 		oldn++;
 	    }
@@ -1327,17 +1329,16 @@ static int make_random_mask (const char *s, const char *oldmask,
     }
 
     v = gretl_zero_matrix_new(subn, 1);
-    err = fill_permutation_vector(v, oldn);
+    err = fill_permutation_vector(v, oldn, 1);
     if (err) {
 	gretl_matrix_free(v);
 	return err;
     }
 
-    /* At this point @v will contain @subn indices into the sub-array of
-       1s in @oldmask, or into the observations in @dset if @oldmask is
-       NULL. We need to use these to find the indices of the
-       observations that should be retained by @mask. Sorting of @v
-       might be worthwhile when @oldmask is non-NULL.
+    /* At this point @v will contain @subn pre-sorted indices into the
+       sub-array of 1s in @oldmask, or into the observations in @dset if
+       @oldmask is NULL. We need to use these to find the indices of the
+       observations that should be retained by @mask.
     */
 
     if (oldmask == NULL) {
@@ -1346,14 +1347,16 @@ static int make_random_mask (const char *s, const char *oldmask,
 	    mask[i] = 1;
 	}
     } else {
+	int jmin = 0;
 	int k = 0;
 
-	for (i=0; i<dset->n; i++) {
+	for (i=0; i<imax && jmin<subn; i++) {
 	    if (oldmask[i] == 1) {
 		k++;
-		for (j=0; j<subn; j++) {
+		for (j=jmin; j<subn; j++) {
 		    if (v->val[j] == (double) k) {
 			mask[i] = 1;
+			jmin++;
 			break;
 		    }
 		}
