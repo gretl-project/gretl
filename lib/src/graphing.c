@@ -1945,7 +1945,7 @@ const char *get_png_line_for_plotspec (const GPT_SPEC *spec)
     }
     sprintf(size_string, " size %d,%d", w, h);
 
-     write_png_font_string(font_string, ad_hoc_fontspec, spec->code,
+    write_png_font_string(font_string, ad_hoc_fontspec, spec->code,
 			  spec->fontstr, spec->scale);
     sprintf(term_line, "set term pngcairo%s%s noenhanced",
             font_string, size_string);
