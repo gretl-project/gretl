@@ -5385,7 +5385,7 @@ static NODE *matrix_fill_func (NODE *l, NODE *r, int f, parser *p)
         gretl_matrix_random_fill(ret->v.m, D_NORMAL);
         break;
     case F_RANDPERM:
-        p->err = fill_permutation_vector(ret->v.m, n);
+        p->err = fill_permutation_vector(ret->v.m, n, 0);
         break;
     default:
         break;

@@ -8291,9 +8291,11 @@ gretl_matrix *gretl_matrix_vector_stat (const gretl_matrix *m,
     }
 }
 
-/* Fill @v with unique random draws from {1,2,...,@n} */
+/* Fill @v with unique random draws from {1,2,...,@n}. If
+   @sort is nonzero, sort the elements of @v.
+*/
 
-int fill_permutation_vector (gretl_vector *v, int n)
+int fill_permutation_vector (gretl_vector *v, int n, int sort)
 {
     int *pool = NULL;
     int n_tail;
@@ -8332,6 +8334,10 @@ int fill_permutation_vector (gretl_vector *v, int n)
     }
 
     free(pool);
+
+    if (sort) {
+	qsort(v->val, k, sizeof *v->val, gretl_compare_doubles);
+    }
 
     return 0;
 }

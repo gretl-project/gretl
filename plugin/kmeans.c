@@ -324,7 +324,7 @@ static int get_k_random_candidates (hw_info *hw)
     }
 
     /* fill @v with @k draws from 1,2,...,@m without replacement */
-    err = fill_permutation_vector(v, hw->m);
+    err = fill_permutation_vector(v, hw->m, 0);
 
     for (i=0; i<hw->k && !err; i++)  {
 	r = (int) v->val[i] - 1;
