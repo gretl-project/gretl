@@ -236,7 +236,7 @@ end function
 /* ------------------------------------------------------------------- */
 
 function scalar SVAR_boot(bundle *obj,
-                          int rep[0::2000] "bootstrap iterations",
+                          int rep[1::16384] "bootstrap iterations",
                           scalar alpha[0:1:0.9] "CI coverage",
                           bool quiet[1],
                           string btypestr[null] "bootstrap type",
@@ -366,7 +366,7 @@ function matrices SVAR_boot_innerloop(bundle *bobj, const bundle obj, const bund
     
     i = 1
     failed = 0
-    set loop_maxiter 16384
+    
     loop while i <= obj.nboot 
         # clear previous bootstrap indicator
         bobj.step = 0	
@@ -431,17 +431,15 @@ function matrices SVAR_boot_innerloop(bundle *bobj, const bundle obj, const bund
 	    # bootstrap data, so the cleaning of the restrictions must
 	    # be re-done here.
              
-            if type != 3 && inbundle(obj, "cleanfullRd")  
+            if inbundle(obj, "cleanfullRd")
                 bobj.fullRd = {}	 # reset
                 id = ident(&bobj, 0) # re-creates fullRd and possibly cleanfullRd
                 if !id    
                     printf "Ident problem in bootstrap draw %d\n", i
                     funcerr "Unexpected ID problem in bootstrap"
                 endif
-
             elif type == 4 || nelem(obj.Rd1l) # long-run constraints
                 bobj.fullRd = get_full_Rd(&bobj, 0)	# update fullRd
- 
             endif
 
             if inbundle(bobj, "cleanfullRd")

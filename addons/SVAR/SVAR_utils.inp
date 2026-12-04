@@ -1,6 +1,6 @@
 # Index:
 # errmsgnamematch
-# range 
+# plot_range 
 # max_eval
 # determ 
 # vecm_det
@@ -33,7 +33,7 @@ end function
 
 # ---------------------------
 
-function scalar range(int a, int n, scalar *n0, scalar *n1)
+function scalar plot_range(int a, int n, scalar *n0, scalar *n1)
     # this is used in the plotting function to have
     # 0 as a synonym for "all"
     #
@@ -174,33 +174,23 @@ function void maybe_flip_columns(const matrix C, matrix *X)
     endif
 end function
 
-function void printStrMat(const matrix X, matrix V, string name)
+function void printStrMat(const matrix X, const matrix V, string name)
     n = rows(X)
-    matrix x = vec(X)
-
     matrix cfse = vec(X)
-    matrix se = sqrt(diag(V))
-
-    matrix numzero = selifr(seq(1,rows(se))', (se .< 1.0e-15))
-    if rows(numzero) > 1
-        se[numzero] = 0.0
-    endif
+    matrix se = thresh(sqrt(diag(V)), 1.0e-15, 1)
 
     cfse ~= se
-    string parnames = ""
+    strings parnames = array(n*n)
 
+    k = 1
     loop j = 1..n 
         loop i = 1..n 
-            parnames += sprintf("%s[%2d;%2d]", name, i, j)
-            if j<n || i<n
-                parnames += ","
-            endif
+            parnames[k++] = sprintf("%s[%2d;%2d]", name, i, j)
         endloop
     endloop
 
     modprint cfse parnames
 end function
-
 
 # --------------------------
 /* This function was called smash_unstable_roots(),

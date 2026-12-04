@@ -534,7 +534,7 @@ function bundles SVAR_SRdraw(bundle *mod, int rep, bool DO_BAYES[0],
         matrix mod.SRirfmeds  = IrfData.irfSRmeds # medians
 
         # also store everything in the main bundle if wanted
-        if inbundle(mod, storeSRirfs) && mod.storeSRirfs
+        if inbundle(mod, "storeSRirfs") && mod.storeSRirfs
             # (idiom possible because for SR we require recent gretl)
             mod.acc_draws = drawn
         endif
@@ -773,12 +773,28 @@ function scalar SVAR_SRgetbest(bundle *mod,
     finix = startix + length
     matrix center = !disttarg ? mod.SRirfmeans : mod.SRirfmeds
 
-    # pick the right position in the matrix:
-    # (taking into account partial identification, i.e.
-    #  less id'ed shocks than variables)
-    scalar v_ix = instrings(mod.Ynames, vname)
-    scalar s_ix = instrings(mod.SRid_snames, sname)
-    k = (s_ix - 1) * nelem(mod.Ynames) + v_ix
+    # pick the right position in the matrix: (taking into account partial 
+    # identification, i.e. less id'ed shocks than variables)
+
+    matrix tmp = instrings(mod.Ynames, vname)
+    if rows(tmp) == 1
+        scalar v_ix = tmp
+    elif rows(tmp) == 0
+        errorif(1, sprintf("%s is not a valid variable name", vname))
+    else
+        errorif(1, "shouldn't happen")
+    endif
+    
+    matrix tmp = instrings(mod.SRid_snames, sname)
+    if rows(tmp) == 1
+        scalar s_ix = tmp
+    elif rows(tmp) == 0
+        errorif(1, sprintf("%s is not a valid shock name", sname))
+    else
+        errorif(1, "shouldn't happen")
+    endif
+
+        k = (s_ix - 1) * nelem(mod.Ynames) + v_ix
 
     center = center[,k]
 

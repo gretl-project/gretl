@@ -48,7 +48,7 @@ function scalar base_est(bundle *SVARobj)
         matrix SVARobj.Sigma = Sigma
         matrix SVARobj.U = U
         SVARobj.step = 1
-        SVARobj.LL0 = T * (n* log(2*$pi) - 0.5 * log(det(Sigma)) - 0.5)
+        SVARobj.LL0 = -T/2 * (n*log(2*$pi) + log(det(Sigma)) + 1)
         
         # compatibility for pre-1.95 -- removed three years later for 2024c
 
@@ -194,7 +194,7 @@ function scalar vecm_est(bundle *SVARobj)
     matrix SVARobj.U      = U
     matrix SVARobj.jalpha = jalpha
     SVARobj.step = 1
-    SVARobj.LL0 = T* (n*log(2*$pi) - 0.5*log(det(Sigma)) - 0.5)
+    SVARobj.LL0 = -T/2 * (n*log(2*$pi) + log(det(Sigma)) + 1)
 
     # compatibility for pre-1.95 -- removed three years later for 2024c
     

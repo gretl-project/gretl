@@ -569,11 +569,16 @@ function scalar SVAR_coint(bundle *SVARobj, int dcase[1:5:3],
         matrix jalpha = {}
     endif
 
-    # syntax check
+    ### ------------------------------------------------------
+    ### syntax check
+    ### ------------------------------------------------------
     err = (dcase<1) || (dcase>5)
     errorif( err, sprintf("Invalid dcase value %d", dcase))
 
-    # dimensions check
+    ### ------------------------------------------------------
+    ### sanity checks for beta and alpha
+    ### ------------------------------------------------------
+    
     if dcase%2 # nice, huh?
         err = rows(jbeta) != n
     else
@@ -582,8 +587,12 @@ function scalar SVAR_coint(bundle *SVARobj, int dcase[1:5:3],
     errorif( err, sprintf("jbeta: has %d rows, should have %d", rows(jbeta), \
       dcase%2 ? n : n+1))
 
+    # we infer the cointegration rank from the number of columns of beta 
     r = cols(jbeta)
-    err = n < r # should this be <=? hmm.
+    
+    # coint rank can't be greater than system size; plus, we assume that
+    # there's at least one permanent shock (so n==r is _not_ OK) 
+    err = n <= r 
 
     # rank check
     err = err || (rank(jbeta) < r)
