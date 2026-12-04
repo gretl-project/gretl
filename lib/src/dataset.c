@@ -6807,6 +6807,7 @@ static int condense_listinfo_matrix (gretl_matrix **pm,
     ic = 0;
     for (i=0; i<m->rows; i++) {
 	if (m->val[i] == 1) {
+	    /* a primary variable: set its list position */
 	    gretl_matrix_set(mc, ic, 0, i+1.0);
 	    for (j=1; j<m->cols; j++) {
 		x = gretl_matrix_get(m, i, j);
@@ -6938,14 +6939,13 @@ static gretl_matrix *linfo_matrix_via_labels (const int *list,
 }
 
 /* Support for speeding up the "via data" search for squares and
-   interactions. We pick a "probe" observation at which all series in
-   the list are non-missing, record the values there, and sort them.
-   A necessary condition for xi = xj * xk over the whole sample is that
-   it holds at the probe observation, which lets us find the candidate
-   partners @k of a given (i, j) pair by binary search rather than by
-   scanning the whole list. Candidates are always verified by
-   validate_relationship() over the full sample, so the probe only
-   serves to prune.
+   interactions. We pick a "probe" observation, record the values there,
+   and sort them.  A necessary condition for xi = xj * xk over the whole
+   sample is that it holds at the probe observation, which lets us find
+   the candidate partners @k of a given (i, j) pair by binary search
+   rather than by scanning the whole list. Candidates are always
+   verified by validate_relationship() over the full sample, so the
+   probe only serves to prune.
 */
 
 typedef struct {
@@ -6972,10 +6972,9 @@ static int int_cmp (const void *a, const void *b)
 #define PROBE_SCAN 200
 
 /* Pick up to NPROBE observations, among the first PROBE_SCAN of the
-   sample, at which all series in @list are non-missing, preferring
-   those with the fewest zero values (zeros are uninformative for
-   products). The observation indices are written to @tp, best first.
-   Returns the number found (possibly zero).
+   sample, preferring those with the fewest zero values (zeros are
+   uninformative for products). The observation indices are written to
+   @tp, best first.  Returns the number found (possibly zero).
 */
 
 #define NPROBE 4
@@ -6985,25 +6984,19 @@ static int find_probe_obs (const int *list, const DATASET *dset, int *tp)
     int tmax = dset->t1 + PROBE_SCAN - 1;
     int tz[NPROBE];
     int t, i, p, np = 0;
+    double x;
 
     if (tmax > dset->t2) {
 	tmax = dset->t2;
     }
 
     for (t=dset->t1; t<=tmax; t++) {
-	int nz = 0, ok = 1;
+	int nz = 0;
 
-	for (i=1; i<=list[0] && ok; i++) {
-	    double x = dset->Z[list[i]][t];
-
-	    if (na(x)) {
-		ok = 0;
-	    } else if (x == 0) {
+	for (i=1; i<=list[0]; i++) {
+	    if (x == 0) {
 		nz++;
 	    }
-	}
-	if (!ok) {
-	    continue;
 	}
 	/* insertion into the (sorted) list of best candidates */
 	for (p=np; p>0 && tz[p-1] > nz; p--) {
