@@ -79,7 +79,7 @@ function matrices muVARparU_mayberedr(const bundle Smod, matrix Bofonedraw[null]
     else
         # need to use the resids associated with re-drawn coefficients
         matrix mu = Bofonedraw[1 : Smod.k ,]
-        matrix VARpar = Bofonedraw[Smod.k + 1 : ,]
+        matrix VARpar = Bofonedraw[Smod.k + 1 : ,]'
         matrix resids = Smod.Y[Smod.p + 1 : ,] - Smod.mreg * Bofonedraw
     endif
 

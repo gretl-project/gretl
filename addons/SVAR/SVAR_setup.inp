@@ -394,7 +394,8 @@ function scalar SVAR_restrict(bundle *b, string code, const numeric rR, int c[0]
     n = b.n
 
     # check input for implemented restriction code
-    if !instring("C lrC A B Adiag Bdiag", code) # code unknown
+    valid_codes = defarray("C", "lrC", "A", "B", "Adiag", "Bdiag")
+    if nelem(instrings(valid_codes, code)) == 0 # code unknown
         printf "Unknown code '%s' in SVAR_restrict.\n", code
         return 2
         

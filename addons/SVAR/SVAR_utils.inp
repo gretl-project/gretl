@@ -140,7 +140,7 @@ function scalar has_free_diag(const matrix Rd)
     n2 = cols(Rd) - 1
     n = sqrt(n2)
     matrix e = 1 + seq(0,n2-1,n+1)
-    return min(abs(Rd[,e])) == 0
+    return max(abs(Rd[,e])) == 0
 end function
 
 function matrix mat_exp(const matrix theta, const matrix Ss)
