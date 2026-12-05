@@ -265,19 +265,19 @@ are relatively easy to decipher, but something like
 \begin{code}
   x = myfunc(,,,4,,1.0e-4,,20)
 \end{code}
-is decidedly less obvious.
+is decidedly obscure.
 
-Some languages obviate these difficulties by defining ``named
-parameters''. In \app{R}, for example, you can call
+Some languages obviate this problem by defining ``named parameters''. In
+\app{R}, for example, you can call
 \begin{code}
   mymodel <- arima(x, method="CSS");
 \end{code}
 without having to worry about placing the string \cmd{"CSS"} in the
-right place.
+right argument slot.
 
-In Gretl, we don't have named parameters, but an idiomatic construct
-using bundles is very often used to achieve the same effect, with some
-extra advantages. Consider for example the following function:
+In gretl, we don't have named parameters, but an idiomatic construct
+using bundles is often used to achieve the same effect, with some extra
+advantages. Consider for example the following function:
 \begin{code}
 function scalar silly_pos(scalar a[2], scalar b[1], int tense[1], bool exclam[FALSE])
     scalar ret = a^b
@@ -288,10 +288,7 @@ function scalar silly_pos(scalar a[2], scalar b[1], int tense[1], bool exclam[FA
     elif tense == 3
         string verb = "will be"
     endif
-    
-    msg = sprintf("%g^%g %s %g%s\n", a, b, verb, ret, 
-      exclam ? "!" : "")
-        
+    msg = sprintf("%g^%g %s %g%s\n", a, b, verb, ret, exclam ? "!" : "")
     print msg
     return ret
 end function
@@ -342,8 +339,7 @@ function scalar silly(bundle user_args[null])
         string verb = "will be"
     endif
     
-    msg = sprintf("%g^%g %s %g%s", a, b, verb, ret, 
-      exclam ? "!" : "")
+    msg = sprintf("%g^%g %s %g%s", a, b, verb, ret, exclam ? "!" : "")
         
     print msg
     return ret
@@ -355,7 +351,7 @@ silly()
 silly(_(base=3, expon=2, tense="future"))
 silly(_(exclam=TRUE))
 \end{code}
-where the bundle constructor \cmd{\_()} was used. To be more explicit,
+where the bundle constructor \cmd{\_()} is used. To be more explicit,
 the only argument to the \cmd{silly()} function is an optional
 bundle. It is the responsibility of the function to retrieve all the
 necessary information from the incoming bundle, handling the defaults
