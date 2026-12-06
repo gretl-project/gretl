@@ -2000,10 +2000,12 @@ static void copy_new_bundled_item (gpointer key, gpointer value, gpointer p)
 {
     bundled_item *item = (bundled_item *) value;
     gretl_bundle *targ = (gretl_bundle *) p;
+    /* Virtual members store expressions as strings. */
+    GretlType type = item->is_virtual ? GRETL_TYPE_STRING : item->type;
 
     if (!gretl_bundle_has_data(targ, (const char *) key)) {
         real_bundle_set_data(targ, (const char *) key,
-                             item->data, item->type,
+                             item->data, type,
                              1, item->note);
     }
 }
@@ -2015,9 +2017,11 @@ static void copy_bundled_item (gpointer key, gpointer value, gpointer p)
 {
     bundled_item *item = (bundled_item *) value;
     gretl_bundle *targ = (gretl_bundle *) p;
+    /* Virtual members store expressions as strings. */
+    GretlType type = item->is_virtual ? GRETL_TYPE_STRING : item->type;
 
     real_bundle_set_data(targ, (const char *) key,
-                         item->data, item->type,
+                         item->data, type,
                          1, item->note);
 }
 
