@@ -3614,10 +3614,21 @@ static void check_bundled_object (gpointer listitem,
     }
 }
 
-static int set_bundle_namespace (gretl_bundle *b,
-				 struct vsinfo *vi)
+static int set_bundle_namespace (gretl_bundle *b, struct vsinfo *vi)
 {
     GList *list;
+    int i = 0;
+
+    /* Reject virtual dependencies before installing any private variables. */
+    for (i=0; i<vi->nids; i++) {
+        bundled_item *bi = g_hash_table_lookup(b->ht, vi->ids[i]);
+
+        if (bi != NULL && bi->is_virtual) {
+            gretl_errmsg_sprintf("Virtual member '%s' cannot be used in a virtual expression",
+                                 bi->key);
+            return E_INVARG;
+        }
+    }
 
     list = g_hash_table_get_values(b->ht);
     g_list_foreach(list, check_bundled_object, vi);
@@ -3677,7 +3688,12 @@ gretl_matrix *bundle_get_virtual_object (gretl_bundle *b,
 	goto bailout;
     }
 
-    set_bundle_namespace(b, &vi);
+    *err = set_bundle_namespace(b, &vi);
+    if (*err) {
+        /* Preserve the diagnostic from set_bundle_namespace(). */
+        strings_array_free(vi.ids, vi.nids);
+        return NULL;
+    }
     creator = gretl_bundle_get_creator(b);
     set_bundle_pkg(creator);
     ret = generate_matrix(gen_str, dset, err);
