@@ -1991,45 +1991,41 @@ int gretl_bundle_set_creator (gretl_bundle *bundle, const char *name)
     return err;
 }
 
-/* replicate on a target bundle a bundled_item from some other
-   other bundle, provided the target bundle does not already
-   have a bundled_item under the same key
+/* Replicate on a target bundle a bundled_item from some other other
+   bundle, provided the target bundle does not already have a
+   bundled_item under the same key. Note that virtual bundle members
+   store expressions as strings, regardless of the type they produce.
 */
 
 static void copy_new_bundled_item (gpointer key, gpointer value, gpointer p)
 {
     bundled_item *item = (bundled_item *) value;
     gretl_bundle *targ = (gretl_bundle *) p;
-    /* Virtual members store expressions as strings. */
     GretlType type = item->is_virtual ? GRETL_TYPE_STRING : item->type;
 
     if (!gretl_bundle_has_data(targ, (const char *) key)) {
         real_bundle_set_data(targ, (const char *) key,
-                             item->data, type,
-                             1, item->note);
+                             item->data, type, 1, item->note);
     }
 }
 
-/* replicate on a target bundle a bundled_item from some other
-   bundle */
+/* Replicate on a target bundle a bundled_item from some other bundle. */
 
 static void copy_bundled_item (gpointer key, gpointer value, gpointer p)
 {
     bundled_item *item = (bundled_item *) value;
     gretl_bundle *targ = (gretl_bundle *) p;
-    /* Virtual members store expressions as strings. */
     GretlType type = item->is_virtual ? GRETL_TYPE_STRING : item->type;
 
     real_bundle_set_data(targ, (const char *) key,
-                         item->data, type,
-                         1, item->note);
+                         item->data, type, 1, item->note);
 }
 
-/* Create a new bundle as the union of two existing bundles:
-   we first copy bundle1 in its entirety, then append any elements
-   of bundle2 whose keys that are not already present in the
-   copy-target. In case bundle1 and bundle2 share any keys, the
-   value copied to the target is therefore that from bundle1.
+/* Create a new bundle as the union of two existing bundles: we first
+   copy bundle1 in its entirety, then append any elements of bundle2
+   whose keys that are not already present in the copy-target. In case
+   bundle1 and bundle2 share any keys, the value copied to the target
+   is therefore that from bundle1.
 */
 
 gretl_bundle *gretl_bundle_union (const gretl_bundle *bundle1,
