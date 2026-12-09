@@ -130,6 +130,9 @@ print "---- get_settings ------" ##
 bundle gsb = get_settings()
 print gsb
 
+print "---- progressbar ------" ##
+progressbar(5, 20, "done:", 60)
+
 ######## Examples that require a dataset ############
 
 open denmark	# get some data

@@ -17,6 +17,9 @@
 \newcommand{\dollar}[1]{\texttt{\$#1}}
 
 \usepackage{babel}
+\usepackage[utf8]{inputenc}
+
+\DeclareUnicodeCharacter{2588}{\rule{0.5em}{1em}}
 
 \definecolor{steel}{rgb}{0.03,0.20,0.45}
 
@@ -337,6 +340,29 @@ of the string elements in S. (Including the empty set / empty string
 \texttt{""}.) Each combination yields one string in the output
 array. Being a set, the ordering is not defined and arbitrary.
 
+\subsection{progressbar}
+
+\ArgRet{\texttt{scalar iter}, \texttt{scalar total}, \texttt{string
+    msg} (optional), \texttt{scalar width} (optional)}{none}
+
+Mainly a convenience function for script writers, used to give the
+user some feedback on output about the progress of some time-consuming
+operation, typically in a loop. The first two parameters are used to
+indicate the current iteration and the total iterations in the
+loop. For example, the code \cmd{progressbar(5, 20)} prints
+\begin{code}
+  [ ██████████                               ] 25.00%
+\end{code}
+on standard output.
+
+The optional arguments \texttt{msg} and \texttt{width} can be used to
+customize the output a little. The \texttt{msg} string is, if present,
+printed in front of the progress bar, which is \texttt{width}
+characters wide (the default being 40). For example, the code
+\cmd{progressbar(5, 20, "done:", 50)} prints
+\begin{code}
+done: [ ███████████████                                    ] 25.00%
+\end{code}
 
 \subsection{scores2x2}
 
@@ -588,8 +614,8 @@ determines only the lower frequency and \texttt{phi} the upper.
 \section{Authors}
 \begin{itemize}
 \item gap\_filler, eliminate, duplicate, truncnorm, powerset, drill,
-  correspondence, combinations, qformvech, mat2latex, combine: Jack
-  Lucchetti
+  correspondence, combinations, qformvech, mat2latex, combine,
+  progressbar: Jack Lucchetti
 
 \item nearPSD, zeroifclose, scores2x2, WSRcritical, WSRpvalue, onemode,
 splitfname, multi\_instrings, fracorder, put\_outofsmpl:
@@ -603,6 +629,7 @@ Sven Schreiber
 
 \section{Changelog }
 \begin{itemize}
+\item December 2026: add the progressbar function
 \item March 2024: add the get\_settings function
 \item September 2023: add the combine function
 \item July 2023: adopt the drawbootres function from the SVAR addon
