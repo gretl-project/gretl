@@ -9035,8 +9035,8 @@ int gretl_matrix_rank (const gretl_matrix *a, double eps,
  * @a: triangular matrix to invert.
  * @uplo: 'L' for lower triangular @a, 'U' for upper.
  *
- * Computes the inverse of a triangular matrix.  On exit
- * @a is overwritten with the inverse.  Uses the lapack
+ * Computes the inverse of a triangular matrix. On exit
+ * @a is overwritten with the inverse. Uses the lapack
  * function dtrtri.
  *
  * Returns: 0 on success; non-zero error code on failure.

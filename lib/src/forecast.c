@@ -457,6 +457,24 @@ static int detect_lag (int vy, int vx, int t1, int t2,
     return ret;
 }
 
+static int series_is_y_lag (int vx, int vy, const DATASET *dset)
+{
+    int lag = 0;
+
+    if (series_get_transform(dset, vx) == LAGS) {
+	if (series_get_parent_id(dset, vx) == vy) {
+	    lag = series_get_lag(dset, vx);
+	}
+    } else if (vx > 0) {
+	int pmax = dset->pd < 4 ? 4 : dset->pd;
+
+	lag = detect_lag(vy, vx, dset->t1, dset->t2,
+			 pmax, dset);
+    }
+
+    return lag;
+}
+
 /* Makes a list to keep track of any "independent variables" that are
    actually lags of the dependent variable.  This list has as many
    elements as the model has independent variables, and in each place we
@@ -469,40 +487,28 @@ static int detect_lag (int vy, int vx, int t1, int t2,
 static int *process_lagged_depvar (MODEL *pmod, const DATASET *dset)
 {
     int *dvlags = NULL;
-    int nl = 0;
 
     if (pmod->xlist != NULL) {
         dvlags = malloc(pmod->xlist[0] * sizeof *dvlags);
     }
 
     if (dvlags != NULL) {
-        int yv = gretl_model_get_depvar(pmod);
-	int i, vi, lag;
+        int vy = gretl_model_get_depvar(pmod);
+	int i, lag;
+	int nl = 0;
 
 	for (i=1; i<=pmod->xlist[0]; i++) {
-            lag = 0;
-            vi = pmod->xlist[i];
-            if (series_get_transform(dset, vi) == LAGS) {
-                if (series_get_parent_id(dset, vi) == yv) {
-                    lag = series_get_lag(dset, vi);
-                }
-            } else if (vi > 0) {
-                int pmax = dset->pd < 4 ? 4 : dset->pd;
-
-                lag = detect_lag(yv, vi, dset->t1, dset->t2,
-                                 pmax, dset);
-            }
+	    lag = series_is_y_lag(pmod->xlist[i], vy, dset);
             dvlags[i-1] = lag;
             if (lag > 0) {
                 nl++;
             }
         }
-    }
-
-    if (nl == 0) {
-        /* didn't find any */
-        free(dvlags);
-        dvlags = NULL;
+	if (nl == 0) {
+	    /* didn't find any lags */
+	    free(dvlags);
+	    dvlags = NULL;
+	}
     }
 
     return dvlags;
@@ -4703,36 +4709,17 @@ void forecast_options_for_model (MODEL *pmod, const DATASET *dset,
     }
 }
 
-static int ols_y_lag (int v, int parent_id, const DATASET *dset)
-{
-    int lag = 0;
-
-    if (series_get_transform(dset, v) == LAGS) {
-	int pv = series_get_parent_id(dset, v);
-
-	if (pv == parent_id) {
-	    lag = series_get_lag(dset, v);
-	}
-    } else {
-        int pmax = dset->pd < 4 ? 4 : dset->pd;
-
-        lag = detect_lag(parent_id, v, dset->t1, dset->t2,
-                         pmax, dset);
-    }
-
-    return lag;
-}
-
 #define KSTEP_DEBUG 0
 
 /* initialize for recursive k-step-ahead forecast */
 
 static int k_step_init (MODEL *pmod, const DATASET *dset,
-			int k, double **py, int **pllist)
+			int k, gretl_matrix **py,
+			int **pllist)
 {
     int *llist = NULL;
     int vy = pmod->list[1];
-    int i, p;
+    int i, vi, p;
     int nl = 0;
     int err = 0;
 
@@ -4742,13 +4729,14 @@ static int k_step_init (MODEL *pmod, const DATASET *dset,
     }
 
     for (i=2; i<=pmod->list[0]; i++) {
-        if (pmod->list[i] > 0) {
-            p = ols_y_lag(pmod->list[i], vy, dset);
-            if (p > 0) {
-                /* vi is lagged dependent variable */
-                llist[i-1] = p;
-                nl++;
-            }
+	vi = pmod->list[i];
+        if (vi > 0) {
+	    p = series_is_y_lag(vi, vy, dset);
+	    if (p > 0) {
+		/* vi is lagged dependent variable */
+		llist[i-1] = p;
+		nl++;
+	    }
         }
     }
 
@@ -4757,15 +4745,10 @@ static int k_step_init (MODEL *pmod, const DATASET *dset,
 #endif
 
     if (nl > 0) {
-        double *y = malloc(dset->n * sizeof *y);
-
-        if (y == NULL) {
+	*py = gretl_vector_from_series(dset->Z[vy], 0, dset->n-1);
+        if (*py == NULL) {
             err = E_ALLOC;
         } else {
-            for (i=0; i<dset->n; i++) {
-                y[i] = dset->Z[vy][i];
-            }
-            *py = y;
             *pllist = llist;
             llist = NULL;
         }
@@ -4808,7 +4791,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     FITRESID *fr;
     int orig_t1 = dset->t1;
     int orig_t2 = dset->t2;
-    double *y = NULL;
+    gretl_matrix *y = NULL;
     int *llist = NULL;
     double xit, yf = NADBL;
     MODEL mod;
@@ -4842,7 +4825,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 
     fr = fit_resid_new_for_model(pmod, dset, t1, t2, pre_n, OPT_NONE, err);
     if (*err) {
-	free(y);
+	gretl_matrix_free(y);
 	free(llist);
 	return NULL;
     }
@@ -4886,7 +4869,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 		vi = mod.list[i+2];
 		p = (llist != NULL)? llist[i+1] : 0;
 		if (p > 0 && p <= j) {
-		    xit = y[t-p];
+		    xit = y->val[t-p];
 		} else {
 		    xit = dset->Z[vi][t];
 		}
@@ -4899,7 +4882,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 	    }
 	    if (j < k - 1) {
 		if (y != NULL) {
-		    y[t] = yf;
+		    y->val[t] = yf;
 		}
 		/* advance to the next forecast period */
 		t++;
@@ -4924,7 +4907,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 	strcpy(fr->depvar, dset->varname[pmod->list[1]]);
     }
 
-    free(y);
+    gretl_matrix_free(y);
     free(llist);
 
     return fr;
