@@ -6991,13 +6991,18 @@ static int find_probe_obs (const int *list, const DATASET *dset, int *tp)
     }
 
     for (t=dset->t1; t<=tmax; t++) {
-	int nz = 0;
+	int nz = 0, ok = 1;
 
 	for (i=1; i<=list[0]; i++) {
 	    x = dset->Z[list[i]][t];
-	    if (x == 0) {
+	    if (na(x)) {
+		ok = 0;
+	    } else if (x == 0) {
 		nz++;
 	    }
+	}
+	if (!ok) {
+	    continue;
 	}
 	/* insertion into the (sorted) list of best candidates */
 	for (p=np; p>0 && tz[p-1] > nz; p--) {
