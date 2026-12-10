@@ -6994,6 +6994,7 @@ static int find_probe_obs (const int *list, const DATASET *dset, int *tp)
 	int nz = 0;
 
 	for (i=1; i<=list[0]; i++) {
+	    x = dset->Z[list[i]][t];
 	    if (x == 0) {
 		nz++;
 	    }
