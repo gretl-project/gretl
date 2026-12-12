@@ -1,7 +1,7 @@
 author = The gretl team
 email = <use the mailing list or trackers>
 version = @VERSION@
-date = 2024-03-07
+date = 2026-12-09
 description = extra functions for hansl scripting
 tags = C88
 min-version = @VERSION@
