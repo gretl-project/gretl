@@ -6217,6 +6217,19 @@ series_table *get_panel_group_table (const DATASET *dset,
     return st;
 }
 
+static int panel_groups_series_id (const DATASET *dset)
+{
+    int i;
+
+    for (i=0; i<dset->v; i++) {
+	if (!strcmp(dset->varname[i], dset->pangrps)) {
+	    return i;
+	}
+    }
+
+    return -1;
+}
+
 /* For a panel dataset, when a group-names series is in place, returns
    an array holding the unique names applicable in the current sample
    range.
@@ -6233,7 +6246,7 @@ void *get_panel_group_names (const DATASET *dset, int *err)
 	gretl_errmsg_set(_("Group names have not been set"));
 	*err = E_DATA;
     } else {
-	int v = current_series_index(dset, dset->pangrps);
+	int v = panel_groups_series_id(dset);
 
 	if (v < 0) {
 	    *err = E_UNKVAR;
