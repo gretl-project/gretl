@@ -4774,10 +4774,6 @@ static int recursive_fcast_adjust_obs (MODEL *pmod, int *t1, int t2, int k)
 	err = E_OBS;
     }
 
-#if KSTEP_DEBUG
-    fprintf(stderr, "k-step: set t1 = %d\n", *t1);
-#endif
-
     return err;
 }
 
@@ -4797,6 +4793,10 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     MODEL mod;
     int j, p, vi, nf;
     int i, s, t;
+#if KSTEP_DEBUG
+    char datestr[OBSLEN];
+    char dstr2[OBSLEN];
+#endif
 
     if (pmod->ci != OLS) {
 	*err = E_OLSONLY;
@@ -4841,37 +4841,64 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     nf = t2 - t1 + 1;
 
 #if KSTEP_DEBUG
+    ntolabel(datestr, dset->t1, dset);
+    ntolabel(dstr2, dset->t2, dset);
     fprintf(stderr, "recursive fcast:\n"
-            "  initial sample range: %d to %d\n"
-            "  forecast range: %d to %d\n"
-            "  steps-ahead %d, number of forecasts %d\n",
-            dset->t1, dset->t2, t1, t2, k, nf);
+            "  initial sample range: %s to %s\n", datestr, dstr2);
+    ntolabel(datestr, t1, dset);
+    ntolabel(dstr2, t2, dset);
+    fprintf(stderr, "  forecast range: %s to %s\n", datestr, dstr2);
+    fprintf(stderr, "  steps-ahead %d, number of forecasts %d\n", k, nf);
+    printlist(llist, "llist");
 #endif
 
     for (t=0; t<dset->n; t++) {
 	fr->actual[t] = dset->Z[pmod->list[1]][t];
     }
 
+    /* the first obs following the estimation sample */
+    t = dset->t2 + 1;
+
     /* estimate over successive sample ranges */
     for (s=0; s<nf; s++) {
+
+#if KSTEP_DEBUG
+	ntolabel(datestr, t, dset);
+	fprintf(stderr, "baseline = %s (s=%d)\n", datestr, s);
+#endif
 	mod = lsq(pmod->list, dset, OLS, OPT_A | OPT_Z);
 	if (mod.errcode) {
 	    *err = mod.errcode;
 	    clear_model(&mod);
 	    break;
 	}
-	/* the first obs following the estimation sample */
-	t = dset->t2 + 1;
         /* iterate over steps */
-	for (j=0; j<k; j++) {
+	for (j=1; j<=k; j++) {
+#if KSTEP_DEBUG
+	    fprintf(stderr, " %d step(s) ahead\n", j);
+#endif
 	    yf = 0.0;
 	    for (i=0; i<mod.ncoeff; i++) {
 		vi = mod.list[i+2];
-		p = (llist != NULL)? llist[i+1] : 0;
-		if (p > 0 && p <= j) {
-		    xit = y->val[t-p];
+		if (vi == 0) {
+		    xit = 1.0;
 		} else {
-		    xit = dset->Z[vi][t];
+		    p = llist != NULL ? llist[i+1] : 0;
+		    if (p > 0 && p < j) {
+			xit = y->val[t-p];
+#if KSTEP_DEBUG
+			ntolabel(datestr, t, dset);
+			fprintf(stderr, "  %s, p %d, use prior forecast %f\n",
+				datestr, p, xit);
+#endif
+		    } else {
+			xit = dset->Z[vi][t];
+#if KSTEP_DEBUG
+			ntolabel(datestr, t, dset);
+			fprintf(stderr, "  %s, p %d, use prior data %f\n",
+				datestr, p, xit);
+#endif
+		    }
 		}
 		if (na(xit)) {
 		    yf = NADBL;
@@ -4880,8 +4907,12 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 		    yf += mod.coeff[i] * xit;
 		}
 	    }
-	    if (j < k - 1) {
+	    if (j < k) {
 		if (y != NULL) {
+#if KSTEP_DEBUG
+		    ntolabel(datestr, t, dset);
+		    fprintf(stderr, "  %s, set prior forecast %f\n", datestr, yf);
+#endif
 		    y->val[t] = yf;
 		}
 		/* advance to the next forecast period */
