@@ -246,6 +246,29 @@ int gnuplot_test_command (const char *cmd)
     return ret;
 }
 
+static gchar *glib_get_gpver_string (const char *gppath, int *err)
+{
+    gchar *line = NULL;
+    gchar *gpver = NULL;
+    gint status = 0;
+    gboolean ok;
+
+    line = g_strdup_printf("\"%s\" -e 'set print \"-\"; "
+			   "print sprintf(\"%%.1f.%%s\", GPVAL_VERSION, GPVAL_PATCHLEVEL)'",
+			   gppath);
+    ok = g_spawn_command_line_sync(line, &gpver, NULL, &status, NULL);
+
+    if (!ok || gpver == NULL) {
+	*err = 1;
+    } else {
+	g_strstrip(gpver);
+    }
+
+    g_free(line);
+
+    return gpver;
+}
+
 #endif /* not WIN32 */
 
 /* Apparatus for getting the gnuplot version, either
@@ -267,25 +290,36 @@ static void set_gpver_number (const char *s)
 
 static int get_gp_version_info (void)
 {
+    gchar *buf = NULL;
+#ifdef WIN32
     gchar *qname = NULL;
     gchar *fname = NULL;
-    gchar *buf = NULL;
     FILE *fp;
+#endif
     int err = 0;
 
     if (*gnuplot_path == '\0') {
         strcpy(gnuplot_path, gretl_gnuplot_path());
     }
-
     if (*gnuplot_path == '\0') {
         return 0;
     }
 
+#ifndef WIN32
+    buf = glib_get_gpver_string(gnuplot_path, &err);
+    if (!err) {
+	*gpver_string = '\0';
+	strncat(gpver_string, buf, sizeof(gpver_string) - 1);
+	set_gpver_number(gpver_string);
+	g_free(buf);
+    }
+#else
+    /* Windows: we stick with the old apparatus temporarily, pending a
+       win32 version of the better code used above.
+    */
     qname = gretl_make_dotpath("gpver_query");
     fname = gretl_make_dotpath("gpver.txt");
-#ifdef WIN32
     win32_forwardize(fname);
-#endif
 
     fp = gretl_fopen(qname, "w");
     if (fp == NULL) {
@@ -321,6 +355,7 @@ static int get_gp_version_info (void)
     g_free(qname);
     g_free(fname);
     g_free(buf);
+#endif /* WIN32 */
 
     return err;
 }
@@ -953,7 +988,7 @@ static int gnuplot_has_tikz (void)
 int gnuplot_has_wxt (void)
 {
     /* There's no WxWidgets support in the current
-       Windows build of gnuplot 5
+       Windows build of gnuplot
     */
     return 0;
 }
@@ -961,7 +996,7 @@ int gnuplot_has_wxt (void)
 static int gnuplot_has_tikz (void)
 {
     /* There's no Lua/TikZ support in the current
-       Windows build of gnuplot 5
+       Windows build of gnuplot
     */
     return 0;
 }
