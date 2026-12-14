@@ -2362,9 +2362,16 @@ static FILE *gp_set_up_batch (char *fname,
             /* write terminal/style/output lines */
             print_term_string(fmt, ptype, flags, fp);
             write_plot_output_line(gnuplot_outname, fp);
-        } else if (ptype != PLOT_GRIDPLOT) {
-            /* just write style lines */
-            write_plot_line_styles(ptype, fp);
+        } else {
+	    if (special_plot_size_is_set()) {
+                fprintf(fp, "# plot-size: %d,%d\n",
+                        (int) special_width, (int) special_height);
+		clear_special_plot_size();
+	    }
+	    if (ptype != PLOT_GRIDPLOT) {
+		/* just write style lines */
+		write_plot_line_styles(ptype, fp);
+	    }
         }
         if (get_local_decpoint() == ',') {
             fputs("set decimalsign ','\n", fp);
