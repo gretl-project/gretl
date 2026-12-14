@@ -246,33 +246,10 @@ int gnuplot_test_command (const char *cmd)
     return ret;
 }
 
-static gchar *glib_get_gpver_string (const char *gppath, int *err)
-{
-    gchar *line = NULL;
-    gchar *gpver = NULL;
-    gint status = 0;
-    gboolean ok;
+#endif /* non-WINDOWS code */
 
-    line = g_strdup_printf("\"%s\" -e 'set print \"-\"; "
-			   "print sprintf(\"%%.1f.%%s\", GPVAL_VERSION, GPVAL_PATCHLEVEL)'",
-			   gppath);
-    ok = g_spawn_command_line_sync(line, &gpver, NULL, &status, NULL);
-
-    if (!ok || gpver == NULL) {
-	*err = 1;
-    } else {
-	g_strstrip(gpver);
-    }
-
-    g_free(line);
-
-    return gpver;
-}
-
-#endif /* not WIN32 */
-
-/* Apparatus for getting the gnuplot version, either
-   in numerical form or as a string
+/* Apparatus for setting and getting the gnuplot version, either in
+   numerical form or as a string.
 */
 
 static char gpver_string[16];
@@ -288,14 +265,14 @@ static void set_gpver_number (const char *s)
     }
 }
 
+#ifndef WIN32
+
 static int get_gp_version_info (void)
 {
+    gchar *line = NULL;
     gchar *buf = NULL;
-#ifdef WIN32
-    gchar *qname = NULL;
-    gchar *fname = NULL;
-    FILE *fp;
-#endif
+    gint status = 0;
+    gboolean ok;
     int err = 0;
 
     if (*gnuplot_path == '\0') {
@@ -305,42 +282,74 @@ static int get_gp_version_info (void)
         return 0;
     }
 
-#ifndef WIN32
-    buf = glib_get_gpver_string(gnuplot_path, &err);
-    if (!err) {
+    line = g_strdup_printf("\"%s\" -e 'set print \"-\"; "
+			   "print sprintf(\"%%.1f.%%s\", GPVAL_VERSION, GPVAL_PATCHLEVEL)'",
+			   gnuplot_path);
+    ok = g_spawn_command_line_sync(line, &buf, NULL, &status, NULL);
+
+    if (!ok || buf == NULL) {
+	err = 1;
+    } else {
+	g_strstrip(buf);
 	*gpver_string = '\0';
 	strncat(gpver_string, buf, sizeof(gpver_string) - 1);
 	set_gpver_number(gpver_string);
-	g_free(buf);
     }
-#else
-    /* Windows: we stick with the old apparatus temporarily, pending a
-       win32 version of the better code used above.
-    */
-    qname = gretl_make_dotpath("gpver_query");
-    fname = gretl_make_dotpath("gpver.txt");
-    win32_forwardize(fname);
 
-    fp = gretl_fopen(qname, "w");
+    g_free(buf);
+    g_free(line);
+
+    return err;
+}
+
+#else /* Windows */
+
+static int get_gp_version_info (void)
+{
+    DWORD pid = GetCurrentProcessId();
+    gchar *tmp;
+    gchar *buf = NULL;
+    gchar *qpath = NULL;
+    gchar *apath = NULL;
+    FILE *fp;
+    int err = 0;
+
+    if (*gnuplot_path == '\0') {
+        strcpy(gnuplot_path, gretl_gnuplot_path());
+    }
+    if (*gnuplot_path == '\0') {
+        return 0;
+    }
+
+    tmp = g_strdup_printf("gpver_query%u", pid);
+    qpath = gretl_make_dotpath(tmp);
+    g_free(tmp);
+    tmp = g_strdup_printf("gpver%u.txt", pid);
+    apath = gretl_make_dotpath(tmp);
+    g_free(tmp);
+    win32_forwardize(apath);
+
+    fp = gretl_fopen(qpath, "w");
     if (fp == NULL) {
         err = E_FOPEN;
     } else {
-        /* write a little query script */
-        fputs("gpver = sprintf(\"%.1f.%s\", GPVAL_VERSION, GPVAL_PATCHLEVEL)\n", fp);
-        fprintf(fp, "set print \"%s\"\n", fname);
-        fputs("print gpver\n", fp);
+        /* write a query script */
+        fputs("GPVER = sprintf(\"%.1f.%s\", GPVAL_VERSION, GPVAL_PATCHLEVEL)\n", fp);
+        fprintf(fp, "set print \"%s\"\n", apath);
+        fputs("print GPVER\n", fp);
         fclose(fp);
     }
 
     if (!err) {
         /* send script to gnuplot for execution */
-        buf = g_strdup_printf("\"%s\" \"%s\"", gnuplot_path, qname);
+        buf = g_strdup_printf("\"%s\" \"%s\"", gnuplot_path, qpath);
         err = gretl_spawn(buf);
+	g_free(buf);
     }
 
     if (!err) {
         /* read version info from response */
-        fp = gretl_fopen(fname, "r");
+        fp = gretl_fopen(apath, "r");
         if (fp != NULL) {
             if (fgets(gpver_string, sizeof gpver_string, fp)) {
                 g_strstrip(gpver_string);
@@ -350,15 +359,16 @@ static int get_gp_version_info (void)
         }
     }
 
-    gretl_remove(qname);
-    gretl_remove(fname);
-    g_free(qname);
-    g_free(fname);
-    g_free(buf);
-#endif /* WIN32 */
+    /* clean up */
+    gretl_remove(qpath);
+    gretl_remove(apath);
+    g_free(qpath);
+    g_free(apath);
 
     return err;
 }
+
+#endif /* WIN32-specific code */
 
 double gnuplot_version (void)
 {
