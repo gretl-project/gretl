@@ -4741,7 +4741,7 @@ static int k_step_init (MODEL *pmod, const DATASET *dset,
     }
 
 #if KSTEP_DEBUG
-    fprintf(stderr, "k_step_init: found %d y-lag terms\n", nl);
+    fprintf(stderr, "k_step_init: found %d y-lag term(s)\n", nl);
 #endif
 
     if (nl > 0) {
@@ -4785,8 +4785,8 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 			    int pre_n, int *err)
 {
     FITRESID *fr;
-    int orig_t1 = dset->t1;
-    int orig_t2 = dset->t2;
+    int save_t1 = dset->t1;
+    int save_t2 = dset->t2;
     gretl_matrix *y = NULL;
     int *llist = NULL;
     double xit, yf = NADBL;
@@ -4794,8 +4794,8 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     int j, p, vi, nf;
     int i, s, t;
 #if KSTEP_DEBUG
-    char datestr[OBSLEN];
-    char dstr2[OBSLEN];
+    char obs1[OBSLEN];
+    char obs2[OBSLEN];
 #endif
 
     if (pmod->ci != OLS) {
@@ -4841,17 +4841,18 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     nf = t2 - t1 + 1;
 
 #if KSTEP_DEBUG
-    ntolabel(datestr, dset->t1, dset);
-    ntolabel(dstr2, dset->t2, dset);
+    ntolabel(obs1, dset->t1, dset);
+    ntolabel(obs2, dset->t2, dset);
     fprintf(stderr, "recursive fcast:\n"
-            "  initial sample range: %s to %s\n", datestr, dstr2);
-    ntolabel(datestr, t1, dset);
-    ntolabel(dstr2, t2, dset);
-    fprintf(stderr, "  forecast range: %s to %s\n", datestr, dstr2);
+            "  initial sample range: %s to %s\n", obs1, obs2);
+    ntolabel(obs1, t1, dset);
+    ntolabel(obs2, t2, dset);
+    fprintf(stderr, "  forecast range: %s to %s\n", obs1, obs2);
     fprintf(stderr, "  steps-ahead %d, number of forecasts %d\n", k, nf);
     printlist(llist, "llist");
 #endif
 
+    /* record actual y */
     for (t=0; t<dset->n; t++) {
 	fr->actual[t] = dset->Z[pmod->list[1]][t];
     }
@@ -4860,10 +4861,11 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     for (s=0; s<nf; s++) {
         /* the first obs following the current estimation sample */
 	t = dset->t2 + 1;
-
 #if KSTEP_DEBUG
-	ntolabel(datestr, t, dset);
-	fprintf(stderr, "baseline = %s (s=%d)\n", datestr, s);
+	ntolabel(obs1, t, dset);
+	ntolabel(obs2, dset->t2, dset);
+	fprintf(stderr, "baseline = %s (s=%d), est. sample ends %s\n",
+		obs1, s, obs2);
 #endif
 	mod = lsq(pmod->list, dset, OLS, OPT_A | OPT_Z);
 	if (mod.errcode) {
@@ -4874,7 +4876,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
         /* iterate over steps */
 	for (j=1; j<=k; j++) {
 #if KSTEP_DEBUG
-	    fprintf(stderr, " %d step(s) ahead\n", j);
+	    fprintf(stderr, " step %d\n", j);
 #endif
 	    yf = 0.0;
 	    for (i=0; i<mod.ncoeff; i++) {
@@ -4886,16 +4888,16 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 		    if (p > 0 && p < j) {
 			xit = y->val[t-p];
 #if KSTEP_DEBUG
-			ntolabel(datestr, t, dset);
-			fprintf(stderr, "  %s, p %d, use prior forecast %f\n",
-				datestr, p, xit);
+			ntolabel(obs1, t, dset);
+			fprintf(stderr, "  %s, y lag %d, use prior forecast %f\n",
+				obs1, p, xit);
 #endif
 		    } else {
 			xit = dset->Z[vi][t];
 #if KSTEP_DEBUG
-			ntolabel(datestr, t, dset);
-			fprintf(stderr, "  %s, p %d, use prior data %f\n",
-				datestr, p, xit);
+			ntolabel(obs1, t, dset);
+			fprintf(stderr, "  %s, y lag %d, use prior data %f\n",
+				obs1, p, xit);
 #endif
 		    }
 		}
@@ -4909,8 +4911,8 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 	    if (j < k) {
 		if (y != NULL) {
 #if KSTEP_DEBUG
-		    ntolabel(datestr, t, dset);
-		    fprintf(stderr, "  %s, set prior forecast %f\n", datestr, yf);
+		    ntolabel(obs1, t, dset);
+		    fprintf(stderr, "  set y[%s] = %f\n", obs1, yf);
 #endif
 		    y->val[t] = yf;
 		}
@@ -4918,6 +4920,10 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 		t++;
 	    }
 	}
+#if KSTEP_DEBUG
+	ntolabel(obs1, t, dset);
+	fprintf(stderr, "  set fc[%s] = %f\n", obs1, yf);
+#endif
 	fr->fitted[t] = yf;
 	if (!na(fr->actual[t]) && !na(fr->fitted[t])) {
 	    fr->resid[t] = fr->actual[t] - fr->fitted[t];
@@ -4926,8 +4932,8 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 	dset->t2 += 1;
     }
 
-    dset->t1 = orig_t1;
-    dset->t2 = orig_t2;
+    dset->t1 = save_t1;
+    dset->t2 = save_t2;
 
     if (*err) {
 	free_fit_resid(fr);
