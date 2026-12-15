@@ -4856,11 +4856,10 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 	fr->actual[t] = dset->Z[pmod->list[1]][t];
     }
 
-    /* the first obs following the estimation sample */
-    t = dset->t2 + 1;
-
     /* estimate over successive sample ranges */
     for (s=0; s<nf; s++) {
+        /* the first obs following the current estimation sample */
+	t = dset->t2 + 1;
 
 #if KSTEP_DEBUG
 	ntolabel(datestr, t, dset);
