@@ -421,12 +421,22 @@ function matrices SVAR_boot_innerloop(bundle *bobj, const bundle obj, const bund
 
             if inbundle(obj, "cleanfullRd")
                 bobj.fullRd = {}	 # reset
+                /*
+                ident() only re-creates cleanfullRd if this draw also contains
+                redundant restrtictions, so let's kill the original one just
+                in case
+                */
+                if inbundle(bobj, "cleanfullRd")
+                    delete bobj.cleanfullRd
+                endif
                 id = ident(&bobj, 0) # re-creates fullRd and possibly cleanfullRd
                 if !id
                     printf "Ident problem in bootstrap draw %d\n", i
                     funcerr "Unexpected ID problem in bootstrap"
                 endif
-            elif type == 4 || nelem(obj.Rd1l) # long-run constraints
+            elif type == 4 || nelem(obj.Rd1l) || obj.calc_lr
+                # long-run constraints, or long-run matrix wanted:
+                # this also refreshes bobj.C1 from the bootstrap VARpar
                 bobj.fullRd = get_full_Rd(&bobj, 0)	# update fullRd
             endif
 

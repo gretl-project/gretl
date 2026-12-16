@@ -54,7 +54,7 @@ function scalar SVAR_estimate(bundle *obj, int verbosity[1])
             matrix fullRd = obj.cleanfullRd
             # (obj.C1 and obj.fullRd already created by SVAR_ident then)
       
-        elif inbundle(obj, "fullRd") && inbundle(obj, "C1")
+        elif inbundle(obj, "fullRd") && nelem(obj.fullRd) && inbundle(obj, "C1")
             matrix fullRd = obj.fullRd
 
         else

@@ -337,6 +337,13 @@ function scalar SVAR_ident(bundle *b, int verbose[0])
 
     n2 = b.n * b.n
 
+    if b.type != 3 && (b.type == 4 || rows(b.Rd1l) || b.calc_lr)
+	# check inserted by Claude: this should never happen in practice, but
+        # it's harmless anyway
+        errorif(!inbundle(b, "VARpar"), \
+          "With long-run restrictions, the identification check needs the VAR estimates: run SVAR_estimate() instead (with checkident set)")
+    endif
+
     if verbose        
         printf "\nConstraints in implicit form:\n"
         if b.type == 3
