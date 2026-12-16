@@ -4842,9 +4842,9 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 
 #if KSTEP_DEBUG
     ntolabel(obs1, dset->t1, dset);
-    ntolabel(obs2, pmod->smpl.t2, dset);
+    ntolabel(obs2, dset->t2, dset);
     fprintf(stderr, "recursive fcast:\n"
-            "  prior estimation sample: %s to %s\n", obs1, obs2);
+            "  initial estimation sample: %s to %s\n", obs1, obs2);
     ntolabel(obs1, t1, dset);
     ntolabel(obs2, t2, dset);
     fprintf(stderr, "  forecast range: %s to %s\n", obs1, obs2);
@@ -4860,23 +4860,14 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     for (s=0; s<nf; s++) {
         /* the first obs following the current estimation sample */
 	t = dset->t2 + 1;
-#if KSTEP_DEBUG
-	ntolabel(obs1, t, dset);
-	ntolabel(obs2, dset->t2, dset);
-	fprintf(stderr, "\nbaseline = %s (s=%d), est. sample ends %s\n",
-		obs1, s, obs2);
-#endif
 	mod = lsq(pmod->list, dset, OLS, OPT_A | OPT_Z);
 	if (mod.errcode) {
 	    *err = mod.errcode;
 	    clear_model(&mod);
 	    break;
 	}
-        /* iterate over steps */
+        /* iterate over the k steps */
 	for (j=1; j<=k; j++) {
-#if KSTEP_DEBUG
-	    fprintf(stderr, " step %d\n", j);
-#endif
 	    yf = 0.0;
 	    for (i=0; i<mod.ncoeff; i++) {
 		vi = mod.list[i+2];
@@ -4885,19 +4876,11 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 		} else {
 		    p = llist != NULL ? llist[i+1] : 0;
 		    if (p > 0 && p < j) {
+			/* lagged y: use an intermediate forecast */
 			xit = y->val[t-p];
-#if KSTEP_DEBUG
-			ntolabel(obs1, t, dset);
-			fprintf(stderr, "  %s, y lag %d, use prior forecast %f\n",
-				obs1, p, xit);
-#endif
 		    } else {
+			/* otherwise use actual regressor value */
 			xit = dset->Z[vi][t];
-#if KSTEP_DEBUG
-			ntolabel(obs1, t, dset);
-			fprintf(stderr, "  %s, y lag %d, use prior data %f\n",
-				obs1, p, xit);
-#endif
 		    }
 		}
 		if (na(xit)) {
@@ -4909,25 +4892,20 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 	    }
 	    if (j < k) {
 		if (y != NULL) {
-#if KSTEP_DEBUG
-		    ntolabel(obs1, t, dset);
-		    fprintf(stderr, "  set y[%s] = %f\n", obs1, yf);
-#endif
+		    /* store intermediate forecast */
 		    y->val[t] = yf;
 		}
-		/* advance to the next forecast period */
+		/* advance to the next period */
 		t++;
 	    }
 	}
-#if KSTEP_DEBUG
-	ntolabel(obs1, t, dset);
-	fprintf(stderr, "set fc[%s] = %f\n", obs1, yf);
-#endif
+	/* record the completed forecast value */
 	fr->fitted[t] = yf;
 	if (!na(fr->actual[t]) && !na(fr->fitted[t])) {
 	    fr->resid[t] = fr->actual[t] - fr->fitted[t];
 	}
 	clear_model(&mod);
+	/* append an observation to the sample range */
 	dset->t2 += 1;
     }
 
