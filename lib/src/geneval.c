@@ -10302,7 +10302,9 @@ static void cast_to_series (NODE *n, int f, gretl_matrix **tmp,
     gretl_matrix *m = n->v.m;
     int len = gretl_vector_get_length(m);
 
-    if (gretl_is_null_matrix(m)) {
+    if (p->dset == NULL) {
+	no_data_error(p);
+    } else if (gretl_is_null_matrix(m)) {
         p->err = E_DATA;
     } else if (m->is_complex) {
         node_type_error(f, 1, SERIES, n, p);
