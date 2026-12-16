@@ -2826,14 +2826,22 @@ static double *list_node_get_series (NODE *n, parser *p)
 
 static NODE *series_calc (NODE *l, NODE *r, int f, parser *p)
 {
-    NODE *ret = aux_series_node(p);
+    NODE *ret = NULL;
     const double *x = NULL, *y = NULL;
     double xt = 0, yt = 0;
-    int tmax = p->dset->t2;
+    int tmax;
 
+    if (p->dset == NULL) {
+	no_data_error(p);
+	return NULL;
+    }
+
+    ret = aux_series_node(p);
     if (ret == NULL) {
         return NULL;
     }
+
+    tmax = p->dset->t2;
 
     if (p->dset->n > p->dset_n) {
         /* can arise when stack() is in the tree ->
@@ -3432,7 +3440,9 @@ const double *get_colvec_as_series (NODE *n, int f, parser *p)
 {
     double *ret = NULL;
 
-    if (n->t != MAT) {
+    if (p->dset == NULL) {
+	no_data_error(p);
+    } else if (n->t != MAT) {
         p->err = e_types(n);
     } else {
         const gretl_matrix *m = n->v.m;
@@ -3458,7 +3468,9 @@ double *copy_colvec_as_series (NODE *n, parser *p)
 {
     double *ret = NULL;
 
-    if (n->t != MAT) {
+    if (p->dset == NULL) {
+	no_data_error(p);
+    } else if (n->t != MAT) {
         p->err = e_types(n);
     } else {
         const gretl_matrix *m = n->v.m;
@@ -10319,9 +10331,9 @@ static NODE *series_scalar_func (NODE *n, int f,
 
     if (ret != NULL && starting(p)) {
         gretl_matrix *tmp = NULL;
-        int t1 = p->dset->t1;
-        int t2 = p->dset->t2;
-        const double *x;
+	const double *x;
+        int t1 = 0;
+        int t2 = 0;
 
         if (n->t == MAT && gretl_is_complex(n->v.m)) {
             p->err = E_CMPLX;
@@ -10340,16 +10352,24 @@ static NODE *series_scalar_func (NODE *n, int f,
             } else {
                 cast_to_series(n, f, &tmp, &t1, &t2, p);
             }
-        }
+        } else {
+	    /* we got a series argument */
+	    t1 = p->dset->t1;
+	    t2 = p->dset->t2;
+	}
 
         if (f == F_T1 || f == F_T2) {
             /* matrix argument not supported */
-            int insample = node_get_bool(r, p, 0);
+	    if (p->dset == NULL) {
+		no_data_error(p);
+	    } else {
+		int insample = node_get_bool(r, p, 0);
 
-            if (!p->err && !insample) {
-                t1 = 0;
-                t2 = p->dset->n - 1;
-            }
+		if (!p->err && !insample) {
+		    t1 = 0;
+		    t2 = p->dset->n - 1;
+		}
+	    }
         }
 
         if (p->err) {
@@ -10575,8 +10595,8 @@ static NODE *series_scalar_scalar_func (NODE *l, NODE *r,
         double rval = -1;
         double r2val = NADBL;
         const double *xvec;
-        int t1 = p->dset->t1;
-        int t2 = p->dset->t2;
+        int t1 = 0;
+        int t2 = 0;
         int pd = 1;
 
         if (f == F_LRVAR && null_node(r)) {
@@ -10608,6 +10628,8 @@ static NODE *series_scalar_scalar_func (NODE *l, NODE *r,
             xvec = l->v.m->val;
         } else {
             /* got a series on the left */
+	    t1 = p->dset->t1;
+	    t2 = p->dset->t2;
             pd = p->dset->pd;
             xvec = l->v.xvec;
         }
@@ -10640,7 +10662,6 @@ static NODE *series_scalar_scalar_func (NODE *l, NODE *r,
         default:
             break;
         }
-
     } else {
         ret = aux_any_node(p);
     }
@@ -10650,7 +10671,10 @@ static NODE *series_scalar_scalar_func (NODE *l, NODE *r,
 
 static NODE *isconst_or_dum_node (NODE *l, NODE *r, parser *p, int f)
 {
-    if (f == F_ISDUMMY || null_node(r)) {
+    if (p->dset == NULL) {
+	no_data_error(p);
+	return NULL;
+    } else if (f == F_ISDUMMY || null_node(r)) {
         return series_scalar_func(l, f, NULL, p);
     } else if (l->t == MAT) {
         node_type_error(f, 1, SERIES, l, p);
@@ -10951,6 +10975,11 @@ static NODE *series_series_func (NODE *l, NODE *r, NODE *o,
                                  int f, parser *p)
 {
     NODE *ret = NULL;
+
+    if (p->dset == NULL) {
+	no_data_error(p);
+	return NULL;
+    }
 
     if ((f == F_SDIFF || f == F_DESEAS) &&
         !dataset_is_seasonal(p->dset)) {
