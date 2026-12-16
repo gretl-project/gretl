@@ -352,11 +352,11 @@ function matrix get_id_mat (const bundle mod, const matrix shocks,
 
         # The special SEMI_EXOT algorithm isn't used by default yet...
         if inbundle(mod, "SEMI_EXOT") && mod.SEMI_EXOT == TRUE
-            if contains(i, all_eshocks)	# shock i has one or more exotic restrictions
+            if contains(shocks[i], all_eshocks)	# shock i has one or more exotic restrictions
                 # debug
                 # print "after first contains check" 
                 
-                matrix semi_exotic_result = semi_exotic_check(i, mod, irfs)
+                matrix semi_exotic_result = semi_exotic_check(shocks[i], mod, irfs)
                 
                 # combine with id_matrix row; we cannot preserve the 
                 # -1s (sign flips) there for this shock
