@@ -4834,7 +4834,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     fr->k = k;
 
     /* sample range for initial estimation */
-    dset->t1 = pmod->t1;
+    dset->t1 = pmod->smpl.t1;
     dset->t2 = t1 - k; /* start of fcast range minus k */
 
     /* number of forecasts */
@@ -4842,14 +4842,13 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 
 #if KSTEP_DEBUG
     ntolabel(obs1, dset->t1, dset);
-    ntolabel(obs2, dset->t2, dset);
+    ntolabel(obs2, pmod->smpl.t2, dset);
     fprintf(stderr, "recursive fcast:\n"
-            "  initial sample range: %s to %s\n", obs1, obs2);
+            "  prior estimation sample: %s to %s\n", obs1, obs2);
     ntolabel(obs1, t1, dset);
     ntolabel(obs2, t2, dset);
     fprintf(stderr, "  forecast range: %s to %s\n", obs1, obs2);
     fprintf(stderr, "  steps-ahead %d, number of forecasts %d\n", k, nf);
-    printlist(llist, "llist");
 #endif
 
     /* record actual y */
@@ -4864,7 +4863,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 #if KSTEP_DEBUG
 	ntolabel(obs1, t, dset);
 	ntolabel(obs2, dset->t2, dset);
-	fprintf(stderr, "baseline = %s (s=%d), est. sample ends %s\n",
+	fprintf(stderr, "\nbaseline = %s (s=%d), est. sample ends %s\n",
 		obs1, s, obs2);
 #endif
 	mod = lsq(pmod->list, dset, OLS, OPT_A | OPT_Z);
@@ -4922,7 +4921,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 	}
 #if KSTEP_DEBUG
 	ntolabel(obs1, t, dset);
-	fprintf(stderr, "  set fc[%s] = %f\n", obs1, yf);
+	fprintf(stderr, "set fc[%s] = %f\n", obs1, yf);
 #endif
 	fr->fitted[t] = yf;
 	if (!na(fr->actual[t]) && !na(fr->fitted[t])) {
