@@ -5218,7 +5218,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 
     /* forecast from successive estimation samples */
     for (s=0; s<nf && !*err; s++) {
-        /* @t is the first obs following the current estimation sample */
+        /* the first obs following the current estimation sample */
 	t = tend + s + 1;
         /* iterate over the k steps */
 	miss = 0;
@@ -5268,7 +5268,8 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 	}
 	if (s < nf - 1) {
 	    /* append an observation to the estimation sample, if
-	       it's complete, and update the coefficients */
+	       it's complete, and update the coefficients
+	    */
 	    t = tend + s + 1;
 	    if (rols_get_row(pmod->list, dset, t, ri->w)) {
 		rols_givens_add(ri);
@@ -5284,7 +5285,8 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 	fit_resid_set_dec_places(fr);
 	strcpy(fr->depvar, dset->varname[pmod->list[1]]);
 	/* degrees of freedom for confidence intervals: that of the
-	   last estimation sample used (it varies only slightly) */
+	   last estimation sample used (it varies only slightly)
+	*/
 	fr->df = ri->n - ri->k;
     }
 
