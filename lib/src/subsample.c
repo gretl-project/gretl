@@ -474,8 +474,8 @@ static int ts_contig (const char *ts, int T)
     return n >= 2 && contig;
 }
 
-/* For forecasting purposes, check to see if a subsample mask represents
-   a sub-sampling of a panel dataset in the time dimension only.
+/* Check whether a subsample mask represents a sub-sampling of a panel
+   dataset in the time dimension only.
 */
 
 static int is_panel_time_sample (const char *mask,
@@ -498,12 +498,12 @@ static int is_panel_time_sample (const char *mask,
     for (i=0; i<N && ret; i++) {
 	for (t=0; t<T && ret; t++) {
 	    if (i == 0) {
-		/* first unit sets the pattern */
+		/* the first unit sets the pattern */
 		if (mask[s]) {
 		    ts[t] = 1;
 		}
 	    } else if ((mask[s] && !ts[t]) || (ts[t] && !mask[s])) {
-		/* subsequent units must match */
+		/* and subsequent units must match */
 		ret = 0;
 	    }
 	    s++;
@@ -1543,13 +1543,15 @@ static int copy_periods_list (int *T0, const int *Ti)
 }
 
 /* When sub-sampling panel data on some boolean criterion: see if the
-   exclusion of certain rows leaves a balanced panel.  Note that the
-   requirement is not simply that each unit has the same number of
-   temporal observations -- they must have the _same_ observations,
-   and in addition the observations must be temporally contiguous.
+   exclusion of certain rows leaves a balanced panel. The requirement
+   is not simply that each unit has the same number of temporal
+   observations -- they must have the _same_ observations, and in
+   addition the observations must be temporally contiguous.
 */
 
-static int mask_leaves_balanced_panel (char *mask, const DATASET *dset)
+static int mask_leaves_balanced_panel (char *mask,
+				       const DATASET *dset,
+				       int *tstart)
 {
     int T = dset->pd;
     int *T0, *Ti;
@@ -1590,9 +1592,13 @@ static int mask_leaves_balanced_panel (char *mask, const DATASET *dset)
 	}
     }
 
+    /* check the last unit */
     if (gretl_list_cmp(Ti, T0)) {
-	/* check the last unit */
 	ret = 0;
+    }
+
+    if (ret && tstart != NULL) {
+	*tstart = T0[1];
     }
 
     free(T0);
@@ -1877,6 +1883,8 @@ make_restriction_mask (int mode, const char *s,
     return err;
 }
 
+/* Used when subsampling a panel down to a single individual */
+
 static void panel_time_to_time (DATASET *subset,
 				DATASET *dset)
 {
@@ -1889,9 +1897,24 @@ static void panel_time_to_time (DATASET *subset,
     simple_set_obs(subset, dset->panel_pd, tset.stobs, OPT_T);
 }
 
+/* Used when figuring revised panel_sd0 on sub-sampling */
+
+static double subset_panel_sd0 (DATASET *dset,
+				int tstart)
+{
+    DATASET tset = {0};
+
+    tset.structure = TIME_SERIES;
+    tset.pd = dset->panel_pd;
+    tset.sd0 = dset->panel_sd0;
+    ntolabel(tset.stobs, tstart, &tset);
+    return get_date_x(tset.pd, tset.stobs);
+}
+
 static void finalize_panel_subset (DATASET *subset,
 				   DATASET *dset,
-				   int npad)
+				   int npad,
+				   int tstart)
 {
     int pdp = subset->pd;
     int den = 10.0;
@@ -1903,6 +1926,12 @@ static void finalize_panel_subset (DATASET *subset,
     subset->sd0 = 1.0 + 1.0 / den;
     ntolabel(subset->stobs, 0, subset);
     ntolabel(subset->endobs, subset->n - 1, subset);
+
+    if (tstart > 0 && dset->panel_sd0 > 0) {
+	/* carry over panel time */
+	subset->panel_pd = dset->panel_pd;
+	subset->panel_sd0 = subset_panel_sd0(dset, tstart);
+    }
 
     if (dset->pangrps != NULL && npad == 0) {
 	/* carry over panel group names from full dataset */
@@ -1962,7 +1991,7 @@ restrict_sample_from_mask (char *mask, DATASET *dset, gretlopt opt)
     if (dataset_is_panel(dset)) {
 	/* are we able to reconstitute a panel? */
 	int nunits = count_panel_units(mask, dset);
-	int ok = 0, npad = 0;
+	int ok = 0, npad = 0, tstart = -1;
 
 	if (nunits > 1 && subset->n > nunits) {
 	    /* there's some possibility of doing so */
@@ -1975,13 +2004,13 @@ restrict_sample_from_mask (char *mask, DATASET *dset, gretlopt opt)
 		}
 		ok = 1;
 	    } else {
-		ok = mask_leaves_balanced_panel(mask, dset);
+		ok = mask_leaves_balanced_panel(mask, dset, &tstart);
 	    }
 	    if (ok) {
 		subset->structure = STACKED_TIME_SERIES;
 		subset->n += npad;
 		subset->pd = subset->n / nunits;
-		finalize_panel_subset(subset, dset, npad);
+		finalize_panel_subset(subset, dset, npad, tstart);
 	    }
 	} else if (nunits == 1 && subset->n == dset->pd) {
 	    /* time series for single panel unit */
