@@ -1,0 +1,70 @@
+set verbose off
+clear
+set assert stop
+
+# Given a time-series dataset and a model with two lags of the
+# dependent variable
+nulldata 100
+set seed 20260104
+setobs 4 1990:1 --time-series
+series x = normal()
+series y = 0
+y = 1 + 0.5*y(-1) + 0.2*y(-2) + 0.7*x + normal()
+ols y const y(-1) y(-2) x --quiet
+
+# When we compute recursive 4-step-ahead forecasts
+scalar k = 4
+scalar t1 = 60
+scalar t2 = 80
+series fc = NA
+fcast t1 t2 k fc --recursive
+matrix se = $fcse
+
+# Then, for each period t, with estimates b, V and s2 from the sample
+# ending at o = t-k, the forecast is built by iterating the model k
+# steps, substituting intermediate forecasts for lagged y. The std.
+# error is sqrt(s2*sum(psi^2) + g'Vg), with, for step j,
+#   g_j   = x_j + b2*g_{j-1} + b3*g_{j-2}
+#   psi_m = b2*psi_{m-1} + b3*psi_{m-2},  psi_0 = 1
+# (Row/element j+2 below holds step j, so steps 0 and -1 are zeros.)
+# Worst discrepancies are accumulated, as errors in loops are not fatal.
+scalar maxdiff_f = 0
+scalar maxdiff_se = 0
+loop t=t1..t2 -q
+    scalar o = t - k
+    smpl 1 o
+    ols y const y(-1) y(-2) x --quiet
+    matrix b = $coeff
+    matrix V = $vcv
+    scalar s2 = $sigma^2
+    smpl full
+
+    matrix yv = zeros(k+2, 1)
+    yv[1] = y[o-1]
+    yv[2] = y[o]
+    matrix G = zeros(k+2, 4)
+    matrix pp = zeros(k+2, 1)
+    pp[3] = 1
+    loop j=1..k -q
+        matrix xj = {1; yv[j+1]; yv[j]; x[o+j]}
+        yv[j+2] = b'xj
+        G[j+2,] = xj' + b[2]*G[j+1,] + b[3]*G[j,]
+        if j > 1
+            pp[j+2] = b[2]*pp[j+1] + b[3]*pp[j]
+        endif
+    endloop
+    matrix gk = G[k+2,]'
+    scalar manual = sqrt(s2*sumc(pp.^2) + gk'V*gk)
+
+    maxdiff_f = max(maxdiff_f, abs(fc[t] - yv[k+2]))
+    maxdiff_se = max(maxdiff_se, abs(se[t-t1+1] - manual))
+endloop
+assert(maxdiff_f < 1.0e-10)
+assert(maxdiff_se < 1.0e-10)
+
+# and the std. error exceeds that for a 1-step forecast, since
+# error accumulation adds to the variance
+series fc1 = NA
+fcast t1 t2 1 fc1 --recursive
+matrix se1 = $fcse
+assert(minc(se - se1) > 0)
