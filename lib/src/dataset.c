@@ -205,7 +205,7 @@ void clear_datainfo (DATASET *dset, int code)
 	dset->n_varinfo = 0;
 	dset->structure = 0;
 	dset->pd = 1;
-        dset->panel_pd = 0;
+        dset->panel_pd = 1;
         dset->panel_sd0 = 0;
     }
 }
@@ -525,7 +525,7 @@ void datainfo_init (DATASET *dset)
     dset->padmask = NULL;
     dset->mapfile = NULL;
     dset->pangrps = NULL;
-    dset->panel_pd = 0;
+    dset->panel_pd = 1;
     dset->panel_sd0 = 0;
 
     dset->auxiliary = 0;
