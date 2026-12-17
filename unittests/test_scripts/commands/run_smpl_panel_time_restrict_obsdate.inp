@@ -1,0 +1,34 @@
+/*
+Regression test: a time-dimension sample restriction on an annual
+balanced panel must keep the panel time information, so that
+$obsdate keeps working.
+
+Fails on:
+  gretl 2026e-git, source checkout commit 5de4bf3ad
+*/
+
+set verbose off
+clear
+set assert stop
+
+print "Start testing $obsdate after restricting the time dimension of a panel"
+
+open grunfeld.gdt --quiet
+
+# Given
+scalar first_year = 19410101
+scalar last_year = 19540101
+
+# When
+smpl year > 1940 --restrict
+catch series d = $obsdate
+
+# Then
+assert($error == FALSE)
+assert(min(d) == first_year)
+assert(max(d) == last_year)
+
+print "Successfully finished tests."
+quit
+
+
