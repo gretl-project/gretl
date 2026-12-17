@@ -20,7 +20,8 @@ scalar first_year = 19410101
 scalar last_year = 19540101
 
 # When
-smpl year > 1940 --restrict
+# smpl year > 1940 --restrict
+smpl 1941 1954 --time
 catch series d = $obsdate
 
 # Then
