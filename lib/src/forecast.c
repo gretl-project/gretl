@@ -4793,6 +4793,9 @@ typedef struct rols_info_ {
     gretl_matrix *W;     /* k x (k+1): R in first k columns, g in last */
     gretl_matrix *b;     /* k x 1: current coefficient vector */
     double *w;           /* workspace: new row (x', y), length k+1 */
+    double *z;           /* workspace of length k, for std. errors */
+    double ssr;          /* sum of squared residuals, current sample */
+    int n;               /* number of observations, current sample */
 } rols_info;
 
 static void rols_info_destroy (rols_info *ri)
@@ -4801,6 +4804,7 @@ static void rols_info_destroy (rols_info *ri)
 	gretl_matrix_free(ri->W);
 	gretl_matrix_free(ri->b);
 	free(ri->w);
+	free(ri->z);
 	free(ri);
     }
 }
@@ -4814,7 +4818,9 @@ static rols_info *rols_info_new (int k)
 	ri->W = gretl_matrix_alloc(k, k+1);
 	ri->b = gretl_matrix_alloc(k, 1);
 	ri->w = malloc((k+1) * sizeof *ri->w);
-	if (ri->W == NULL || ri->b == NULL || ri->w == NULL) {
+	ri->z = malloc(k * sizeof *ri->z);
+	if (ri->W == NULL || ri->b == NULL ||
+	    ri->w == NULL || ri->z == NULL) {
 	    rols_info_destroy(ri);
 	    ri = NULL;
 	}
@@ -4904,6 +4910,42 @@ static void rols_givens_add (rols_info *ri)
 	}
     }
     /* w[k] now holds the recursive residual, up to sign */
+    ri->ssr += w[k] * w[k];
+    ri->n += 1;
+}
+
+/* Variance-related pieces for a forecast based on the current
+   coefficients: given @g, the gradient (length k) of the forecast
+   with respect to the coefficients, return g' Var(b) g, where
+   Var(b) = s2 * (R'R)^{-1}. We have g'(R'R)^{-1}g = z'z with
+   R'z = g, which we get by forward substitution. Also writes
+   s2 = SSR/(n-k) into @ps2.
+*/
+
+static double rols_param_var (rols_info *ri, const double *g,
+			      double *ps2)
+{
+    int k = ri->k;
+    double zi, zz = 0;
+    int i, j;
+
+    if (ri->n <= k) {
+	*ps2 = NADBL;
+	return NADBL;
+    }
+
+    *ps2 = ri->ssr / (ri->n - k);
+
+    for (i=0; i<k; i++) {
+	zi = g[i];
+	for (j=0; j<i; j++) {
+	    zi -= gretl_matrix_get(ri->W, j, i) * ri->z[j];
+	}
+	ri->z[i] = zi / gretl_matrix_get(ri->W, i, i);
+	zz += ri->z[i] * ri->z[i];
+    }
+
+    return *ps2 * zz;
 }
 
 /* Initial estimation on observations @t1 to @t2, skipping rows
@@ -4976,6 +5018,23 @@ static int rols_init (rols_info *ri, const int *list,
 	err = rols_solve(ri);
     }
 
+    if (!err) {
+	/* SSR = |y - Q g|^2, the squared length of the part of y
+	   that is orthogonal to the column space of X
+	*/
+	double e;
+
+	ri->n = n0;
+	ri->ssr = 0;
+	for (i=0; i<n0; i++) {
+	    e = y0->val[i];
+	    for (j=0; j<k; j++) {
+		e -= gretl_matrix_get(Q, i, j) * gretl_matrix_get(ri->W, j, k);
+	    }
+	    ri->ssr += e * e;
+	}
+    }
+
  bailout:
 
     gretl_matrix_free(Q);
@@ -4983,6 +5042,74 @@ static int rols_init (rols_info *ri, const int *list,
     gretl_matrix_free(y0);
 
     return err;
+}
+
+/* Standard error of the k-step forecast, via the delta method.
+
+   On entry the rows of @G (k x nc) hold the regressor vectors used
+   at steps 1 to k, with intermediate forecasts substituted for any
+   lagged y values. The forecast at step j is f_j = x_j'b, where
+   x_j depends on b through the intermediate forecasts f_{j-p} for
+   each y-lag term of order p < j. Hence the gradient wrt b is
+
+     g_j = x_j + sum_{i: p_i < j} b_i g_{j-p_i}
+
+   which we compute in place, overwriting @G. Likewise the effect of
+   a shock at step j-m on step j is psi_m, with psi_0 = 1 and
+   psi_m = sum_{i: p_i <= m} b_i psi_{m-p_i}. The forecast variance is
+
+     s2 * sum_{m<k} psi_m^2  +  g_k' Var(b) g_k
+
+   (future shocks vs estimation error). With no y-lags this reduces
+   to the usual s2 + x'Var(b)x, as for a 1-step forecast.
+
+   @llist[i+1] is the lag order of y for coefficient i, or 0.
+*/
+
+static double rols_k_step_sderr (rols_info *ri, double *G,
+				 double *psi, const int *llist,
+				 int k)
+{
+    int nc = ri->k;
+    double s2, pv, ev = 1.0;
+    int i, j, m, p;
+
+    if (llist != NULL) {
+	for (j=2; j<=k; j++) {
+	    double *gj = G + (j-1) * nc;
+
+	    for (i=0; i<nc; i++) {
+		p = llist[i+1];
+		if (p > 0 && p < j) {
+		    double bi = ri->b->val[i];
+		    const double *gp = G + (j-p-1) * nc;
+		    int h;
+
+		    for (h=0; h<nc; h++) {
+			gj[h] += bi * gp[h];
+		    }
+		}
+	    }
+	}
+	psi[0] = 1.0;
+	for (m=1; m<k; m++) {
+	    psi[m] = 0.0;
+	    for (i=0; i<nc; i++) {
+		p = llist[i+1];
+		if (p > 0 && p <= m) {
+		    psi[m] += ri->b->val[i] * psi[m-p];
+		}
+	    }
+	    ev += psi[m] * psi[m];
+	}
+    }
+
+    pv = rols_param_var(ri, G + (k-1) * nc, &s2);
+    if (na(pv)) {
+	return NADBL;
+    }
+
+    return sqrt(s2 * ev + pv);
 }
 
 /* recursive k-step ahead forecasts for models estimated via OLS */
@@ -4996,10 +5123,12 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     gretl_matrix *y = NULL;
     rols_info *ri = NULL;
     int *llist = NULL;
+    double *G = NULL;     /* k x nc: regressor rows, then gradients */
+    double *psi = NULL;   /* error-propagation weights */
     double xit, yf = NADBL;
-    int j, p, vi, nf;
+    int j, p, vi, nf, nc;
     int i, s, t;
-    int tend;
+    int tend, miss;
 #if KSTEP_DEBUG
     char obs1[OBSLEN];
     char obs2[OBSLEN];
@@ -5040,6 +5169,15 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     fr->method = FC_KSTEP;
     fr->k = k;
 
+    /* storage for forecast standard errors */
+    *err = fit_resid_add_sderr(fr);
+    if (*err) {
+	free_fit_resid(fr);
+	gretl_matrix_free(y);
+	free(llist);
+	return NULL;
+    }
+
     /* last observation of the initial estimation sample:
        start of fcast range minus k */
     tend = t1 - k;
@@ -5068,7 +5206,14 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     if (ri == NULL) {
 	*err = E_ALLOC;
     } else {
-	*err = rols_init(ri, pmod->list, dset, pmod->smpl.t1, tend);
+	nc = ri->k;
+	G = malloc(k * nc * sizeof *G);
+	psi = malloc(k * sizeof *psi);
+	if (G == NULL || psi == NULL) {
+	    *err = E_ALLOC;
+	} else {
+	    *err = rols_init(ri, pmod->list, dset, pmod->smpl.t1, tend);
+	}
     }
 
     /* forecast from successive estimation samples */
@@ -5076,9 +5221,12 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
         /* @t is the first obs following the current estimation sample */
 	t = tend + s + 1;
         /* iterate over the k steps */
+	miss = 0;
 	for (j=1; j<=k; j++) {
+	    double *xj = G + (j-1) * nc;
+
 	    yf = 0.0;
-	    for (i=0; i<ri->k; i++) {
+	    for (i=0; i<nc; i++) {
 		vi = pmod->list[i+2];
 		if (vi == 0) {
 		    xit = 1.0;
@@ -5094,8 +5242,10 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 		}
 		if (na(xit)) {
 		    yf = NADBL;
+		    miss = 1;
 		    break;
 		} else {
+		    xj[i] = xit;
 		    yf += ri->b->val[i] * xit;
 		}
 	    }
@@ -5112,6 +5262,9 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 	fr->fitted[t] = yf;
 	if (!na(fr->actual[t]) && !na(fr->fitted[t])) {
 	    fr->resid[t] = fr->actual[t] - fr->fitted[t];
+	}
+	if (!miss) {
+	    fr->sderr[t] = rols_k_step_sderr(ri, G, psi, llist, k);
 	}
 	if (s < nf - 1) {
 	    /* append an observation to the estimation sample, if
@@ -5130,11 +5283,16 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     } else {
 	fit_resid_set_dec_places(fr);
 	strcpy(fr->depvar, dset->varname[pmod->list[1]]);
+	/* degrees of freedom for confidence intervals: that of the
+	   last estimation sample used (it varies only slightly) */
+	fr->df = ri->n - ri->k;
     }
 
     rols_info_destroy(ri);
     gretl_matrix_free(y);
     free(llist);
+    free(G);
+    free(psi);
 
     return fr;
 }
