@@ -1,0 +1,61 @@
+set verbose off
+clear
+set assert stop
+
+# Given a time-series dataset
+nulldata 80
+set seed 20260103
+setobs 4 1990:1 --time-series
+series x = normal()
+series y = 0
+y = 1 + 0.4*y(-1) + 0.5*x + normal()
+
+# When we compute recursive forecasts with k = 2 from a static model
+scalar k = 2
+scalar t1 = 50
+scalar t2 = 60
+ols y const x --quiet
+series fc = NA
+fcast t1 t2 k fc --recursive
+matrix se = $fcse
+
+# Then the std. error for period t is the usual out-of-sample one
+# based on the model estimated through t-k: sqrt(s2*(1 + x'Vx/s2))
+scalar maxdiff = 0
+loop t=t1..t2 -q
+    smpl 1 (t-k)
+    ols y const x --quiet
+    matrix V = $vcv
+    scalar s2 = $sigma^2
+    smpl full
+    matrix xt = {1; x[t]}
+    scalar manual = sqrt(s2 + xt'V*xt)
+    maxdiff = max(maxdiff, abs(se[t-t1+1] - manual))
+endloop
+assert(maxdiff < 1.0e-10)
+
+# When the model has a lagged dependent variable and k = 2
+ols y const y(-1) x --quiet
+fcast t1 t2 k fc --recursive
+matrix se = $fcse
+
+# Then the variance is s2*(1 + b2^2) + g'Vg, where g is the gradient
+# of the 2-step forecast with respect to the coefficients:
+# g = x2 + b2*x1, x1 = (1, y[o], x[o+1]), x2 = (1, f1, x[o+2])
+scalar maxdiff = 0
+loop t=t1..t2 -q
+    scalar o = t - k
+    smpl 1 o
+    ols y const y(-1) x --quiet
+    matrix b = $coeff
+    matrix V = $vcv
+    scalar s2 = $sigma^2
+    smpl full
+    matrix x1 = {1; y[o]; x[o+1]}
+    scalar f1 = b'x1
+    matrix x2 = {1; f1; x[o+2]}
+    matrix g = x2 + b[2]*x1
+    scalar manual = sqrt(s2*(1 + b[2]^2) + g'V*g)
+    maxdiff = max(maxdiff, abs(se[t-t1+1] - manual))
+endloop
+assert(maxdiff < 1.0e-10)

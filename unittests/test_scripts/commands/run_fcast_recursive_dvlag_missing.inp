@@ -1,0 +1,38 @@
+set verbose off
+clear
+set assert stop
+
+# Given a dynamic OLS model (lagged dependent variable) on a
+# time-series dataset with an interior missing value
+nulldata 80
+set seed 20260102
+setobs 4 1990:1 --time-series
+series x = normal()
+series y = 0.5*x + normal()
+y = 1 + 0.4*y(-1) + 0.5*x + normal()
+y[30] = NA
+ols y const y(-1) x --quiet
+
+# When we compute recursive k-step-ahead forecasts, k > 1
+scalar k = 3
+scalar t1 = 50
+scalar t2 = 70
+series fc
+fcast t1 t2 k fc --recursive
+
+# Then each forecast for period t equals the dynamic projection
+# k steps ahead from a model estimated through t-k
+# (worst discrepancy accumulated, as errors in loops are not fatal)
+scalar maxdiff = 0
+loop t=t1..t2 -q
+    smpl 1 (t-k)
+    ols y const y(-1) x --quiet
+    matrix b = $coeff
+    smpl full
+    scalar o = t - k
+    scalar y1 = b[1] + b[2]*y[o]   + b[3]*x[o+1]
+    scalar y2 = b[1] + b[2]*y1     + b[3]*x[o+2]
+    scalar y3 = b[1] + b[2]*y2     + b[3]*x[o+3]
+    maxdiff = max(maxdiff, abs(fc[t] - y3))
+endloop
+assert(maxdiff < 1.0e-10)
