@@ -4039,7 +4039,7 @@ gretl_matrix *gretl_permute (gretl_vector *v, int *err)
     }
 
     /* allocate storage */
-    P = gretl_zero_matrix_new(m, n);
+    P = gretl_matrix_alloc(m, n);
     if (P == NULL) {
 	*err = E_ALLOC;
 	return NULL;
