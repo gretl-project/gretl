@@ -3993,7 +3993,7 @@ static void perm (double *v, int n, int i, double *p, int *pk)
 	*pk = k;
     } else {
 	/* recurse over the permutations from index i to n-1 */
-	int tmp;
+	double tmp;
 
 	for (j=i; j<n; j++) {
 	    /* swap elements i and j */
