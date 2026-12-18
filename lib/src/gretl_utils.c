@@ -4011,7 +4011,7 @@ static void perm (double *v, int n, int i, double *p, int *pk)
 
 /**
  * gretl_permute:
- * @v: m-vector (1 < m <= 8) whose elements should be permuted.
+ * @v: m-vector (1 < m <= 10) whose elements should be permuted.
  * @err: location to receive error code.
  *
  * Returns: on successful completion, an m x n matrix, where
@@ -4026,8 +4026,7 @@ gretl_matrix *gretl_permute (gretl_vector *v, int *err)
     int m = gretl_vector_get_length(v);
     int n, i, k;
 
-    if (m < 2 || m > 8) {
-	/* maybe 8 is too cautious? */
+    if (m < 2 || m > 10) {
 	*err = E_INVARG;
 	return NULL;
     }
