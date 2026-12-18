@@ -4909,6 +4909,7 @@ static void rols_givens_add (rols_info *ri)
 	    }
 	}
     }
+
     /* w[k] now holds the recursive residual, up to sign */
     ri->ssr += w[k] * w[k];
     ri->n += 1;
