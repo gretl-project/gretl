@@ -3985,7 +3985,8 @@ static void perm (double *v, int n, int i, double *p, int *pk)
 {
     int	j, k = *pk;
 
-    if (i == n) {
+    if (i >= n-1) {
+	/* the last element is already in place */
 	for (j=0; j<n; j++) {
 	    p[k] = v[j];
 	    k++;
