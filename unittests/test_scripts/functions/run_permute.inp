@@ -1,0 +1,54 @@
+set verbose off
+clear
+set assert stop
+
+function void test_permute_non_integer (void)
+
+    # Given: a vector with non-integer values
+    matrix v = {1.5, 2.5, -0.5}
+    matrix v0 = v
+
+    # When
+    matrix P = permute(v)
+
+    # Then: all 3! permutations, values intact, input unchanged
+    assert(rows(P) == 3 && cols(P) == 6)
+    assert(maxr(v - v0) == 0 && minr(v - v0) == 0)
+    assert(sumc(P) == sum(v) * ones(1, 6))
+    loop j=1..6 -q
+        matrix s = sort(P[,j])
+        assert(s == sort(v'))
+    endloop
+    # columns are distinct
+    loop i=1..5 -q
+        loop j=i+1..6 -q
+            assert(P[,i] != P[,j])
+        endloop
+    endloop
+end function
+test_permute_non_integer()
+
+function void test_permute_integer (void)
+
+    # Given
+    matrix v = seq(1,5)'
+
+    # When
+    matrix P = permute(v)
+
+    # Then
+    assert(rows(P) == 5 && cols(P) == 120)
+    assert(sumc(P) == 15 * ones(1, 120))
+end function
+test_permute_integer()
+
+function void test_permute_bad_length (void)
+
+    # Given / When / Then: a single element is rejected
+    catch matrix P = permute({1})
+    assert($error != 0)
+end function
+test_permute_bad_length()
+
+print "Succesfully finished tests."
+quit
