@@ -11417,7 +11417,7 @@
 	  dove <math>n = m!</math> è il numero di permutazioni di
 	  <math>m</math> elementi e ogni colonna contiene una
 	  permutazione distinta. La funzione sottostante è ricorsiva e
-	  <math>m</math> non deve superare 8. Per esempio,
+	  <math>m</math> non deve superare 10. Per esempio,
 	</para>
 	<code>
 	  permute({1,10,100})
