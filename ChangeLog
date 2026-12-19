@@ -1,10 +1,12 @@
 version 2026e, in progress
+- "fcast"command with --recursive option: produce standard
+  errors and speed up calculation by using recursive OLS
 - hpfilt() function: switch to the recommendation of Ravn and
   Uhlig (2002) for the default lambda value
 - Fix some memory leaks and possible invalid reads in plot-
   handling code
 - "fcast" command: add a comprehensive $result accessor
-- extra addon: add the new "progressbar" function
+- extra addon: add new "progressbar" function
 - SVAR addon: fix bug in bias correction code, plus assorted
   minor ones
 - Fix bug: name collision with R's lbfgsb() in "foreign" with
