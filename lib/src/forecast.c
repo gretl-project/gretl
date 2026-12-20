@@ -3296,9 +3296,17 @@ static int fcast_get_limit (const char *s, DATASET *dset)
 	x = generate_scalar(s, dset, &err);
     }
 
-    if (x < 1 || x > dset->n) {
+    if (err || na(x) || x != floor(x)) {
 	gretl_error_clear();
-	gretl_errmsg_set(_("Observation number out of bounds"));
+	gretl_errmsg_sprintf("'%s': %s", s, _("invalid observation index"));
+	err = 1;
+    } else if (x < 1 || x > dset->n) {
+	gretl_error_clear();
+	gretl_errmsg_sprintf("%s: %s", s, _("Observation number out of bounds"));
+	err = 1;
+    }
+
+    if (err) {
 	t = -1;
     } else {
 	t = x - 1;
@@ -3491,13 +3499,16 @@ static int parse_forecast_string (const char *s,
 	t1 = dateton(t1str, dset);
 	if (t1 < 0) {
 	    t1 = fcast_get_limit(t1str, dset);
+	    if (t1 < 0) {
+		return E_INVARG;
+	    }
 	}
 	t2 = dateton(t2str, dset);
 	if (t2 < 0) {
 	    t2 = fcast_get_limit(t2str, dset);
 	}
-	if (t1 < 0 || t2 < 0 || t2 < t1) {
-	    err = E_DATA;
+	if (t2 < t1) {
+	    err = E_INVARG;
 	}
     } else if (opt & OPT_O) {
 	/* out of sample, if possible */
@@ -5127,7 +5138,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     double *G = NULL;     /* k x nc: regressor rows, then gradients */
     double *psi = NULL;   /* error-propagation weights */
     double xit, yf = NADBL;
-    int j, p, vi, nf, nc;
+    int j, p, vi, nf, nc = 0;
     int i, s, t;
     int tend, miss;
 #if KSTEP_DEBUG
