@@ -268,6 +268,7 @@ enum {
     HF_FDEPTH,
     F1_MAX,	  /* SEPARATOR: end of single-arg functions */
     HF_LISTINFO,
+    F_LISTINFO,
     F_MIN,
     F_MAX,
     F_RANK,

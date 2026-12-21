@@ -8509,7 +8509,7 @@ static NODE *in_list_node (NODE *l, NODE *r, parser *p)
     return ret;
 }
 
-static NODE *list_info_node (NODE *l, NODE *r, parser *p)
+static NODE *list_info_node (NODE *l, NODE *r, int f, parser *p)
 {
     NODE *ret = aux_matrix_node(p);
     int k = 0;
@@ -8519,21 +8519,34 @@ static NODE *list_info_node (NODE *l, NODE *r, parser *p)
     }
 
     if (!p->err && !null_node(r)) {
-        k = node_get_int(r, p);
+	if (f == HF_LISTINFO) {
+	    k = node_get_int(r, p);
+	} else {
+	    k = node_get_bool(r, p, 0);
+	}
     }
 
     if (!p->err) {
         const int *list = l->v.ivec;
         gretlopt opt = OPT_NONE;
 
-        if (k & 1) {
-	    /* "condense" the result */
-            opt |= OPT_C;
-        }
-        if (k & 2) {
-	    /* rely on data rather than just labels */
-            opt |= OPT_B;
-        }
+	if (f == HF_LISTINFO) {
+	    /* legacy hidden function */
+	    if (k & 1) {
+		/* "condense" the result */
+		opt |= OPT_C;
+	    }
+	    if (k & 2) {
+		/* rely on data rather than just labels */
+		opt |= OPT_B;
+	    }
+        } else {
+	    /* current public function */
+	    opt = OPT_B;
+	    if (k) {
+		opt |= OPT_C;
+	    }
+	}
         ret->v.m = list_info_matrix(list, p->dset, opt, &p->err);
     }
 
@@ -19897,8 +19910,9 @@ static NODE *eval (NODE *t, parser *p)
         break;
     case F_INLIST:
     case HF_LISTINFO:
-        if (l->t == LIST && t->t == HF_LISTINFO) {
-            ret = list_info_node(l, r, p);
+    case F_LISTINFO:
+        if (l->t == LIST && (t->t == HF_LISTINFO || t->t == F_LISTINFO)) {
+            ret = list_info_node(l, r, t->t, p);
         } else if (ok_list_node(l, p)) {
             ret = in_list_node(l, r, p);
         } else {
