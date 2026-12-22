@@ -8504,6 +8504,78 @@
       </description>
     </function>
 
+    <function name="listinfo" section="data-utils" output="matrix">
+      <fnargs>
+	<fnarg type="list">L</fnarg>
+	<fnarg type="bool" optional="true">compact</fnarg>
+      </fnargs>
+      <description>
+	<para>
+	  Restituisce una matrice contenente informazioni su
+	  determinate caratteristiche e relazioni tra le serie in
+	  <argname>L</argname>. È pensata per essere utilizzata con un
+	  elenco di regressori durante il calcolo degli effetti
+	  marginali, sebbene possa trovare altri utilizzi. La matrice
+	  restituita ha un numero di righe pari al numero di serie e
+	  almeno 5 colonne. Il suo contenuto predefinito è il
+	  seguente. (Tutti gli elementi della matrice sono zero, salvo
+	  diversa indicazione.)
+	</para>
+	<ilist>
+	  <li>
+	    <para>
+	      Colonna 1: Contiene 1 se la serie è primaria, ossia non
+	      è il quadrato di un'altra serie nell'elenco, né
+	      l'interazione di due serie nell'elenco).
+	    </para>
+	  </li>
+	  <li>
+	    <para>
+	      Colonna 2: Contiene 1 se la serie è una dummy 0/1.
+	    </para>
+	  </li>
+	  <li>
+	    <para>
+	      Colonna 3: Se la serie è primaria e il suo quadrato è
+	      anche presente nell'elenco, contiene la posizione del
+	      quadrato nell'elenco; oppure, se la serie stessa è un
+	      termine al quadrato, contiene la posizione della serie
+	      di cui è il quadrato.
+	    </para>
+	  </li>
+	  <li>
+	    <para>
+	      Colonne 4 e 5: Se la serie è presente in un termine di
+	      interazione, la colonna 4 contiene la posizione
+	      nell'elenco del suo <quote>partner</quote> e la colonna
+	      5 la posizione nell'elenco del termine di
+	      interazione. Se la serie è presente in più di un termine
+	      di interazione, le informazioni di interazione
+	      successive vengono inserite nelle colonne 6 e 7 o
+	      superiori (aggiunte se necessario). Se la serie stessa è
+	      un termine di interazione, le colonne 4 e 5 contengono
+	      le posizioni nell'elenco delle due serie di origine.
+	    </para>
+	  </li>
+	</ilist>
+	<subhead>Formato compatto</subhead>
+	<para>
+	  Se il secondo argomento opzionale è diverso da zero, le
+	  stesse informazioni vengono codificate in un formato
+	  leggermente più compatto. Vengono mantenute solo le righe
+	  relative alle serie primarie e l'intero nella prima colonna
+	  della riga <math>i</math> indica la posizione nell'elenco
+	  dell'<math>i</math>-esimo termine primario.
+	</para>
+	<subhead>Limitazioni</subhead>
+	<para>
+	  Si noti che nella sua forma attuale <lit>listinfo</lit> non
+	  riconosce potenze diverse dai quadrati e termini di
+	  interazione diversi da quelli tra coppie di serie.
+	</para>
+      </description>
+    </function>
+
     <function name="ljungbox" section="stats" output="scalar">
       <fnargs>
 	<fnarg type="series">y</fnarg>
