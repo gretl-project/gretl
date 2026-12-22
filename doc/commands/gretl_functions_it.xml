@@ -10803,7 +10803,7 @@
       <description>
 	<para>
 	  Restituisce il numero di elementi nell'argomento, che può
-	  essewre una lista, una matrice, un bundle, un array o una
+	  essere una lista, una matrice, un bundle, un array o una
 	  stringa, ma non una serie. Se l'argomento è una stringa, il
 	  risultato è dato dal numero di byte, che può essere maggiore
 	  del numero di caratteri (vedi anche <fncref
