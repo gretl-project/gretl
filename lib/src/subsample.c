@@ -264,37 +264,6 @@ static char *make_submask (int n)
     return mask;
 }
 
-#if 0 /* may be wanted again? */
-
-static void debug_print_submask (char *mask, char *msg)
-{
-    if (mask == NULL) {
-	fprintf(stderr, "%s: NULL\n", msg);
-    } else if (mask == RESAMPLED) {
-	fprintf(stderr, "%s: RESAMPLED\n", msg);
-    } else {
-	char *s = mask;
-
-	fprintf(stderr, "%s: ", msg);
-
-	while (*s != SUBMASK_SENTINEL) {
-	    if (*s == 0) {
-		fputc('0', stderr);
-	    } else if (*s == 1) {
-		fputc('1', stderr);
-	    } else if (*s == 'p') {
-		fputc('p', stderr);
-	    } else {
-		fputc('?', stderr);
-	    }
-	    s++;
-	}
-	fputc('\n', stderr);
-    }
-}
-
-#endif
-
 void set_dataset_resampled (DATASET *dset, unsigned int seed)
 {
     dset->submask = RESAMPLED;
@@ -596,7 +565,7 @@ static int update_case_markers (const DATASET *dset)
     return err;
 }
 
-static int add_new_vars_to_full (DATASET *dset)
+static int add_new_series_to_full (DATASET *dset)
 {
     int V1 = dset->v;
     int V0 = fullset->v;
@@ -614,7 +583,7 @@ static int add_new_vars_to_full (DATASET *dset)
     }
 
 #if SUBDEBUG
-    fprintf(stderr, "add_new_vars_to_full:\n");
+    fprintf(stderr, "add_new_series_to_full:\n");
     fprintf(stderr, " V1 = dset->v = %d; V0 = fullset->v = %d\n",
 	    V1, V0);
     fprintf(stderr, " dset->Z = %p, fullset->Z = %p\n", (void *) dset->Z,
@@ -682,15 +651,15 @@ static int sync_data_to_full (DATASET *dset)
     /* if case markers were added when subsampled, carry them back */
     err = update_case_markers(dset);
 
-    /* delete any newly added hidden vars */
+    /* delete any newly added hidden series */
     if (!err) {
 	err = dataset_destroy_hidden_variables(dset, fullset->v);
     }
 
-    /* in case any new vars were added when subsampled, try to merge
+    /* in case any new seriess were added when subsampled, try to merge
        them into the full dataset */
     if (!err) {
-	err = add_new_vars_to_full(dset);
+	err = add_new_series_to_full(dset);
     }
 
     return err;
@@ -724,7 +693,7 @@ static void print_mask (const char *mask, const char *s)
 
    The mask returned, if non-NULL, will be the length of the full
    dataset. It will be NULL (without error) if the current dataset is
-   neither subsampled nor range- restricted.
+   neither subsampled nor range-restricted.
 */
 
 static char *make_current_sample_mask (DATASET *dset, int *err)
