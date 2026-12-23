@@ -1309,10 +1309,10 @@ static int make_random_mask (const char *s, const char *oldmask,
 	err = E_INVARG;
     } else if (oldmask != NULL) {
 	/* dataset is already sub-sampled */
-	imax = submask_length(oldmask);
+	imax = submask_length(oldmask) - 1; /* omit the sentinel */
 	oldn = 0;
 	for (i=0; i<imax; i++) {
-	    if (oldmask[i]) {
+	    if (oldmask[i] == 1) {
 		oldn++;
 	    }
 	}
@@ -1825,6 +1825,25 @@ make_restriction_mask (int mode, const char *s,
     }
 
 #if SUBDEBUG
+        if (oldmask != NULL && (dset->t1 > 0 || dset->t2 < dset->n - 1)) {
+            /* The mask was built over all of @dset, but we're cumulating
+               restrictions, so respect the current sample range.
+            */
+            int t, nkeep = 0;
+
+            for (t=0; t<dset->n; t++) {
+                if (t < dset->t1 || t > dset->t2) {
+                    mask[t] = 0;
+                } else if (mask[t]) {
+                    nkeep++;
+                }
+            }
+            if (nkeep == 0) {
+                gretl_errmsg_set(_("No observations would be left!"));
+                free(mask);
+                return E_DATA;
+            }
+        }
     fprintf(stderr, "make_restriction_mask: oldmask = %p\n", (void *) oldmask);
 #endif
 

@@ -1,0 +1,39 @@
+set verbose off
+clear
+set assert stop
+
+# Given an existing sample range, when we cumulate a --dummy
+# restriction, then the result must respect the existing range
+
+nulldata 20
+series x = index
+series d = (x >= 5 && x <= 15)
+smpl 10 20
+smpl d --dummy
+assert($nobs == 6)
+assert(min(x) == 10 && max(x) == 15)
+smpl full
+
+# ... and when the dummy lies wholly outside the range, error
+
+smpl 1 4
+catch smpl d --dummy
+assert($error)
+smpl full
+
+# Given a non-contiguous subsample, when we draw a random
+# sub-subsample of k cases, then we must always get exactly k
+
+nulldata 10
+series x = index
+smpl x != 5 --restrict
+assert($nobs == 9)
+scalar bad = 0
+loop i=1..500 -q
+    smpl 3 --random
+    bad += ($nobs != 3)
+    assert(sum(x == 5) == 0)
+    smpl full
+    smpl x != 5 --restrict
+endloop
+assert(bad == 0)
