@@ -8293,14 +8293,20 @@ gretl_matrix *gretl_matrix_vector_stat (const gretl_matrix *m,
 
 /* Fill @v with unique random draws from {1,2,...,@n}. If
    @sort is nonzero, sort the elements of @v.
+
+   At each step we draw u uniformly from 0..(m-1), where m is the
+   number of values still available, and select the (u+1)th smallest
+   remaining value. We find that value via a Fenwick (binary indexed)
+   tree of counts, so the cost is O(n + k log n) rather than the O(n*k)
+   of removing elements from a flat array. The sequence of values
+   produced for a given RNG state is the same as for the flat-array
+   method.
 */
 
 int fill_permutation_vector (gretl_vector *v, int n, int sort)
 {
-    int *pool = NULL;
-    int n_tail;
-    unsigned u;
-    int i, k;
+    int *tree = NULL;
+    int top, i, j, k;
 
     if (n <= 0) {
         return E_INVARG;
@@ -8312,28 +8318,45 @@ int fill_permutation_vector (gretl_vector *v, int n, int sort)
         return E_INVARG;
     }
 
-    pool = malloc(n * sizeof *pool);
-    if (pool == NULL) {
+    tree = malloc((n + 1) * sizeof *tree);
+    if (tree == NULL) {
         return E_ALLOC;
     }
 
-    /* initialize selection pool */
-    for (i=0; i<n; i++) {
-        pool[i] = i + 1;
+    /* build the tree in linear time: every value is available */
+    for (i=1; i<=n; i++) {
+        tree[i] = 1;
     }
+    for (i=1; i<=n; i++) {
+        j = i + (i & -i);
+        if (j <= n) {
+            tree[j] += tree[i];
+        }
+    }
+
+    /* highest power of 2 not exceeding @n */
+    for (top=1; top <= n / 2; top *= 2) ;
 
     for (i=0; i<k; i++) {
-        u = gretl_rand_int_max(n);
-        v->val[i] = pool[u];
-        /* remove pool[u] from the selectable set */
-        if (u < n - 1) {
-            n_tail = n - u - 1;
-            memmove(pool + u, pool + u + 1, n_tail * sizeof *pool);
+        int pos = 0;
+        int rank = gretl_rand_int_max(n - i) + 1; /* 1-based */
+        int step;
+
+        for (step=top; step>0; step>>=1) {
+            if (pos + step <= n && tree[pos + step] < rank) {
+                pos += step;
+                rank -= tree[pos];
+            }
         }
-        n--;
+        pos++; /* the selected value */
+        v->val[i] = pos;
+        /* remove it from the selectable set */
+        for (j=pos; j<=n; j+=(j & -j)) {
+            tree[j]--;
+        }
     }
 
-    free(pool);
+    free(tree);
 
     if (sort) {
 	qsort(v->val, k, sizeof *v->val, gretl_compare_doubles);

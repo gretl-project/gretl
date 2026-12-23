@@ -630,7 +630,11 @@ static int add_new_vars_to_full (DATASET *dset)
 
     fullset->Z = newZ;
 
-    for (i=V0; i<dset->v && !err; i++) {
+    for (i=V0; i<V1; i++) {
+	fullset->Z[i] = NULL;
+    }
+
+    for (i=V0; i<V1 && !err; i++) {
 #if FULLDEBUG
 	fprintf(stderr, "adding to full: var %d (%s, level %d)\n",
 		i, dset->varname[i], series_get_stack_level(dset, i));
@@ -642,6 +646,10 @@ static int add_new_vars_to_full (DATASET *dset)
     }
 
     if (err) {
+	for (i=V0; i<V1; i++) {
+	    free(fullset->Z[i]);
+	    fullset->Z[i] = NULL;
+	}
 	return E_ALLOC;
     }
 
@@ -672,10 +680,12 @@ static int sync_data_to_full (DATASET *dset)
     update_full_data_values(dset);
 
     /* if case markers were added when subsampled, carry them back */
-    update_case_markers(dset);
+    err = update_case_markers(dset);
 
     /* delete any newly added hidden vars */
-    err = dataset_destroy_hidden_variables(dset, fullset->v);
+    if (!err) {
+	err = dataset_destroy_hidden_variables(dset, fullset->v);
+    }
 
     /* in case any new vars were added when subsampled, try to merge
        them into the full dataset */
@@ -974,6 +984,47 @@ static int make_weekday_mask (const DATASET *dset, char *mask)
     }
 }
 
+/* Make a list of the series to be examined when constructing a mask
+   based on missing values: either those in @list (if non-NULL) or all
+   non-hidden series, excluding the generic series "time" and "index"
+   if @skip_generic is non-zero. The first element of the returned
+   array is the number of series that follow. We build this list once
+   so that we can traverse the data series-by-series (contiguous
+   memory access) rather than observation-by-observation.
+*/
+
+static int *mask_series_list (const int *list, const DATASET *dset,
+			      int skip_generic)
+{
+    int *ret = malloc(dset->v * sizeof *ret + sizeof *ret);
+    int i, n = 0;
+
+    if (ret == NULL) {
+	return NULL;
+    }
+
+    if (list != NULL && list[0] > 0) {
+	for (i=1; i<=list[0]; i++) {
+	    ret[++n] = list[i];
+	}
+    } else {
+	int vt = -1, vi = -1;
+
+	if (skip_generic) {
+	    vt = current_series_index(dset, "time");
+	    vi = current_series_index(dset, "index");
+	}
+	for (i=1; i<dset->v; i++) {
+	    if (!series_is_hidden(dset, i) && i != vt && i != vi) {
+		ret[++n] = i;
+	    }
+	}
+    }
+    ret[0] = n;
+
+    return ret;
+}
+
 /* write into @mask: 0 for observations at which _all_ variables
    (or all variables in @list, if @list is non-NULL) have missing
    values, 1 for all other observations (that have at least one
@@ -984,37 +1035,28 @@ static int make_weekday_mask (const DATASET *dset, char *mask)
 static int
 make_empty_mask (const int *list, const DATASET *dset, char *mask)
 {
-    int i, vi, t, vt;
+    int *vlist = mask_series_list(list, dset, 1);
+    const double *x;
+    int i, t;
 
-    if (list != NULL && list[0] > 0) {
-	/* check specified list of variables */
-	for (t=0; t<dset->n; t++) {
-	    mask[t] = 0;
-	    for (i=1; i<=list[0]; i++) {
-		vi = list[i];
-		if (!na(dset->Z[vi][t])) {
-		    mask[t] = 1;
-		    break;
-		}
-	    }
-	}
-    } else {
-	/* check (almost) all variables */
-	vt = current_series_index(dset, "time");
-	vi = current_series_index(dset, "index");
+    if (vlist == NULL) {
+	return E_ALLOC;
+    }
 
+    for (t=0; t<dset->n; t++) {
+	mask[t] = 0;
+    }
+
+    for (i=1; i<=vlist[0]; i++) {
+	x = dset->Z[vlist[i]];
 	for (t=0; t<dset->n; t++) {
-	    mask[t] = 0;
-	    for (i=1; i<dset->v; i++) {
-		if (!series_is_hidden(dset, i) &&
-		    i != vt && i != vi &&
-		    !na(dset->Z[i][t])) {
-		    mask[t] = 1;
-		    break;
-		}
+	    if (!mask[t] && !na(x[t])) {
+		mask[t] = 1;
 	    }
 	}
     }
+
+    free(vlist);
 
     return 0;
 }
@@ -1027,32 +1069,28 @@ make_empty_mask (const int *list, const DATASET *dset, char *mask)
 static int
 make_missing_mask (const int *list, const DATASET *dset, char *mask)
 {
-    int i, vi, t;
+    int *vlist = mask_series_list(list, dset, 0);
+    const double *x;
+    int i, t;
 
-    if (list != NULL && list[0] > 0) {
-	/* check specified list of variables */
+    if (vlist == NULL) {
+	return E_ALLOC;
+    }
+
+    for (t=0; t<dset->n; t++) {
+	mask[t] = 1;
+    }
+
+    for (i=1; i<=vlist[0]; i++) {
+	x = dset->Z[vlist[i]];
 	for (t=0; t<dset->n; t++) {
-	    mask[t] = 1;
-	    for (i=1; i<=list[0]; i++) {
-		vi = list[i];
-		if (na(dset->Z[vi][t])) {
-		    mask[t] = 0;
-		    break;
-		}
-	    }
-	}
-    } else {
-	/* check all variables */
-	for (t=0; t<dset->n; t++) {
-	    mask[t] = 1;
-	    for (i=1; i<dset->v; i++) {
-		if (!series_is_hidden(dset, i) && na(dset->Z[i][t])) {
-		    mask[t] = 0;
-		    break;
-		}
+	    if (na(x[t])) {
+		mask[t] = 0;
 	    }
 	}
     }
+
+    free(vlist);
 
     return 0;
 }
@@ -1329,6 +1367,9 @@ static int make_random_mask (const char *s, const char *oldmask,
     }
 
     v = gretl_zero_matrix_new(subn, 1);
+    if (v == NULL) {
+	return E_ALLOC;
+    }
     err = fill_permutation_vector(v, oldn, 1);
     if (err) {
 	gretl_matrix_free(v);
@@ -1353,12 +1394,11 @@ static int make_random_mask (const char *s, const char *oldmask,
 	for (i=0; i<imax && jmin<subn; i++) {
 	    if (oldmask[i] == 1) {
 		k++;
-		for (j=jmin; j<subn; j++) {
-		    if (v->val[j] == (double) k) {
-			mask[i] = 1;
-			jmin++;
-			break;
-		    }
+		/* @v is sorted, so only its next unused element
+		   can match */
+		if (v->val[jmin] == (double) k) {
+		    mask[i] = 1;
+		    jmin++;
 		}
 	    }
 	}
@@ -1458,15 +1498,20 @@ copy_data_to_subsample (DATASET *subset, const DATASET *dset,
 
     /* copy data values */
     for (i=1; i<maxv; i++) {
+	const double *src = dset->Z[i];
+	double *targ = subset->Z[i];
+
+	if (mask == NULL) {
+	    memcpy(targ, src, dset->n * sizeof *targ);
+	    continue;
+	}
 	s = 0;
 	for (t=0; t<dset->n; t++) {
-	    if (mask == NULL) {
-		subset->Z[i][s++] = dset->Z[i][t];
-	    } else if (mask[t] == 1) {
-		subset->Z[i][s++] = dset->Z[i][t];
+	    if (mask[t] == 1) {
+		targ[s++] = src[t];
 	    } else if (mask[t] == 'p') {
 		/* panel padding */
-		subset->Z[i][s++] = NADBL;
+		targ[s++] = NADBL;
 	    }
 	}
     }
@@ -1825,25 +1870,6 @@ make_restriction_mask (int mode, const char *s,
     }
 
 #if SUBDEBUG
-        if (oldmask != NULL && (dset->t1 > 0 || dset->t2 < dset->n - 1)) {
-            /* The mask was built over all of @dset, but we're cumulating
-               restrictions, so respect the current sample range.
-            */
-            int t, nkeep = 0;
-
-            for (t=0; t<dset->n; t++) {
-                if (t < dset->t1 || t > dset->t2) {
-                    mask[t] = 0;
-                } else if (mask[t]) {
-                    nkeep++;
-                }
-            }
-            if (nkeep == 0) {
-                gretl_errmsg_set(_("No observations would be left!"));
-                free(mask);
-                return E_DATA;
-            }
-        }
     fprintf(stderr, "make_restriction_mask: oldmask = %p\n", (void *) oldmask);
 #endif
 
@@ -1875,6 +1901,25 @@ make_restriction_mask (int mode, const char *s,
 	free(mask);
 	return err;
     } else if (mode != SUBSAMPLE_RANDOM) {
+        if (oldmask != NULL && (dset->t1 > 0 || dset->t2 < dset->n - 1)) {
+            /* The mask was built over all of @dset, but we're cumulating
+               restrictions, so respect the current sample range.
+            */
+            int t, nkeep = 0;
+
+            for (t=0; t<dset->n; t++) {
+                if (t < dset->t1 || t > dset->t2) {
+                    mask[t] = 0;
+                } else if (mask[t]) {
+                    nkeep++;
+                }
+            }
+            if (nkeep == 0) {
+                gretl_errmsg_set(_("No observations would be left!"));
+                free(mask);
+                return E_DATA;
+            }
+        }
         /* try for contiguous sample */
         if (mask_get_t1_t2(mask, dset, pt1, pt2)) {
             *pmask = mask;
@@ -2089,7 +2134,16 @@ restrict_sample_from_mask (char *mask, DATASET *dset, gretlopt opt)
 #endif
     } else {
 	err = backup_full_dataset(dset);
-	subset->submask = copy_subsample_mask(mask, &err);
+	if (!err) {
+	    subset->submask = copy_subsample_mask(mask, &err);
+	}
+	if (err) {
+	    /* don't switch pointers: leave @dset as it was */
+	    free_Z(subset);
+	    clear_datainfo(subset, CLEAR_SUBSAMPLE);
+	    free(subset);
+	    return err;
+	}
     }
 
     /* switch pointers */
@@ -2557,9 +2611,11 @@ static int real_restrict_sample (const char *param,
         if (replace) {
             err = restore_full_sample(dset, state);
         }
-	err = make_restriction_mask(mode, param, list, dset, oldmask,
-				    replace, &mask, &new_t1, &new_t2,
-                                    prn);
+	if (!err) {
+	    err = make_restriction_mask(mode, param, list, dset, oldmask,
+					replace, &mask, &new_t1, &new_t2,
+					prn);
+	}
         if (new_t1 >= 0 && new_t2 >= 0) {
             contig = 1;
             goto contig_next;
@@ -2574,21 +2630,11 @@ static int real_restrict_sample (const char *param,
     if (err) {
 	/* clean up and get out */
 	free(mask);
+	free(oldrestr);
 	if (free_oldmask) {
 	    free(oldmask);
 	}
 	return err;
-    }
-
-    if (err && state != NULL && state->submask != NULL) {
-	/* Should we try to restore the status quo ante on error?
-	   Too tricky, I think -- best to cancel the 'catch' flag
-	   if it's present.
-	*/
-	if (state->cmd->flags & CMD_CATCH) {
-	    state->cmd->flags ^= CMD_CATCH;
-	    gretl_errmsg_append("Sorry, cannot 'catch' this error", err);
-	}
     }
 
  contig_next:
@@ -2778,7 +2824,7 @@ static int smpl_get_int (const char *s, DATASET *dset,
 	} else {
 	    x = generate_scalar(s, dset, err);
 	}
-	if (!na(x) && x < INT_MAX) {
+	if (!na(x) && x < INT_MAX && x > INT_MIN) {
 	    k = (int) x;
 	}
     }
@@ -2985,14 +3031,16 @@ int set_sample (const char *start,
 		gretlopt opt)
 {
     gretlopt opt_in = opt;
-    int new_t1 = dset->t1;
-    int new_t2 = dset->t2;
+    int new_t1, new_t2;
     int tmin = 0, tmax = 0;
     int nf, err = 0;
 
     if (dset == NULL) {
 	return E_NODATA;
     }
+
+    new_t1 = dset->t1;
+    new_t2 = dset->t2;
 
     /* --quiet (OPT_Q), --permanent (OPT_T) and --dates (OPT_D)
        are the only acceptable options here
@@ -3108,7 +3156,10 @@ static int panel_time_sample (const char *start, const char *stop,
 
     if (replace && dset == peerset && fullset != NULL) {
 	if (dataset_is_panel(fullset)) {
-	    restore_full_sample(dset, s);
+	    err = restore_full_sample(dset, s);
+	    if (err) {
+		return err;
+	    }
 	    T = dset->pd;
 	    pd = dset->panel_pd;
 	    opt &= ~OPT_P;
@@ -3291,9 +3342,9 @@ int set_panel_sample (const char *start,
 int count_missing_values (const DATASET *dset, gretlopt opt,
 			  PRN *prn, int *err)
 {
-    int missval = 0, missobs = 0, totvals = 0, oldmiss = 0;
+    int missval = 0, missobs = 0, totvals = 0;
     int T, t1, t2;
-    int *missvec;
+    int *missvec, *rowmiss;
     double missfrac;
     int i, t, tmiss;
 
@@ -3307,9 +3358,16 @@ int count_missing_values (const DATASET *dset, gretlopt opt,
 
     T = t2 - t1 + 1;
 
-    missvec = malloc(dset->v * sizeof missvec);
+    missvec = malloc(dset->v * sizeof *missvec);
 
     if (missvec == NULL) {
+	*err = E_ALLOC;
+	return 0;
+    }
+
+    rowmiss = calloc(T > 0 ? T : 1, sizeof *rowmiss);
+    if (rowmiss == NULL) {
+	free(missvec);
 	*err = E_ALLOC;
 	return 0;
     }
@@ -3318,24 +3376,28 @@ int count_missing_values (const DATASET *dset, gretlopt opt,
 	missvec[i] = 0;
     }
 
-    for (t=t1; t<=t2; t++) {
-	tmiss = 0;
-	for (i=1; i<dset->v; i++) {
-	    if (series_is_hidden(dset, i)) {
-		continue;
-	    }
-	    if (na(dset->Z[i][t])) {
-		if (missvec[i] == 0) {
-		    missvec[0] += 1;
-		}
-		missvec[i] += 1;
-		missval++;
-	    }
-	    totvals++;
+    /* go series-by-series, for contiguous memory access */
+    for (i=1; i<dset->v; i++) {
+	const double *x = dset->Z[i];
+
+	if (series_is_hidden(dset, i)) {
+	    continue;
 	}
+	for (t=t1; t<=t2; t++) {
+	    if (na(x[t])) {
+		rowmiss[t-t1] += 1;
+		missvec[i] += 1;
+	    }
+	}
+	if (missvec[i] > 0) {
+	    missvec[0] += 1;
+	    missval += missvec[i];
+	}
+	totvals += T;
+    }
 
-	tmiss = missval - oldmiss;
-
+    for (t=t1; t<=t2; t++) {
+	tmiss = rowmiss[t-t1];
 	if (tmiss) {
 	    missobs++;
 
@@ -3353,8 +3415,9 @@ int count_missing_values (const DATASET *dset, gretlopt opt,
 		}
 	    }
 	}
-	oldmiss = missval;
     }
+
+    free(rowmiss);
 
     missfrac = 100.0 * (double) missobs / T;
 
