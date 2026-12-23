@@ -16,8 +16,8 @@ function void SVAR_SRfull(bundle *mod,
     # This function will add to the appropriate element of
     # the bundle "mod" (namely mod.SRest) the definition of
     # set restrictions relative to one variable and one shock,
-    # organised as a row vector. Basically, the names of the 
-    # target variable and of the shock are mapped to their 
+    # organised as a row vector. Basically, the names of the
+    # target variable and of the shock are mapped to their
     # position numbers, and some error checks are done;
     # input values are:
     #
@@ -42,7 +42,7 @@ function void SVAR_SRfull(bundle *mod,
     #            i.e. impact is at 1)
     # 5) fin+1 - ... end (1-based)
     # 6) snum  - shock number
-    # 
+    #
     # This function only covers "ordinary", i.e. non-exotic, set restrictions.
 
     # (Switched the yname/sname ordering to match SVAR_SRplain; Sven)
@@ -54,7 +54,7 @@ function void SVAR_SRfull(bundle *mod,
     endif
 
     # This determines the position among _all_ shocks, not just set-ID'd:
-    matrix snum = instrings(mod.snames, sname) 
+    matrix snum = instrings(mod.snames, sname)
     errmsgnamematch(snum, sname, "shock")
 
     matrix kpos = instrings(mod.Ynames, yname)
@@ -172,7 +172,7 @@ function void SVAR_SRexotic(bundle *mod, string chkstr,
         errorif(!sum(contains(mod.SRest[,6], temp[1])), \
           sprintf("First apply non-exotic set-ID restriction on shock '%s'.\n", \
           involved_shocks[s]))
-           
+
         snums[s] = temp[1]
     endloop
     mod.exoticSR.eshocks += snums
@@ -238,22 +238,22 @@ end function
 # -------------------
 
 # helper function for SVAR_SRdraw
-function scalar exotic_inner_check(scalar *chk, 
-                                   int i "exotic restriction number", 
+function scalar exotic_inner_check(scalar *chk,
+                                   int i "exotic restriction number",
                                    const bundle mod,
                                    const matrices irfs,
                                    string restr_override[null])
     # (chk is a boolean, but gretl doesn't allow pointerized int or bool)
     # TODO: Check whether this setup is really compatible with a situation
-    # where we have only partial identification. 
-    # 
-    # - restr_override: if not null, serves to "inject" an adjusted 
+    # where we have only partial identification.
+    #
+    # - restr_override: if not null, serves to "inject" an adjusted
     #   restriction string (used for the semi-exotic check)
 
     string exo_restrict = exists(restr_override) ? restr_override : \
       mod.exoticSR.checks[i]
     exo_restrict = strsub(exo_restrict, " ", "") # remove all blanks
-    
+
     scalar inip1 = mod.exoticSR.spans[i,1]
     scalar finp1 = mod.exoticSR.spans[i,2]
     scalar needs_model = mod.exoticSR.super[i]
@@ -261,34 +261,34 @@ function scalar exotic_inner_check(scalar *chk,
     out = 0
     loop t = inip1..finp1
         matrix M = irfs[t] # hardcoded "M" for the API!
-        
-        if needs_model	
+
+        if needs_model
             # The super-exotic case, not really documented yet.
             /* So the implicit expectation here is:
-             'exo_restrict' is the string name of a user-defined function
-             which is specifically written to evaluate the super-exotic 
-             restriction; for example "my_super_func1". 
-             This function _must_ take the (current-horizon) 
-             IRF matrix M as first argument, and the overall model bundle 
-             mod as the second argument. Through the model bundle the 
-             function has access for example to the estimated coefficients. 
-             Then the function must return the scalar/boolean result 0 or 1,
+               'exo_restrict' is the string name of a user-defined function
+               which is specifically written to evaluate the super-exotic
+               restriction; for example "my_super_func1".
+               This function _must_ take the (current-horizon)
+               IRF matrix M as first argument, and the overall model bundle
+               mod as the second argument. Through the model bundle the
+               function has access for example to the estimated coefficients.
+               Then the function must return the scalar/boolean result 0 or 1,
                indicating whether or not the restriction held for this
                concrete rotation.
-               (This setup still has the limitation that cross-horizon 
-               restrictions cannot be formulated. In principle we could add 
-               the whole 'irfs' collection of the current rotation as a 
-               member to (a copy of) mod, and then the function could do 
-               whatever it wants with it.)  
+               (This setup still has the limitation that cross-horizon
+               restrictions cannot be formulated. In principle we could add
+               the whole 'irfs' collection of the current rotation as a
+               member to (a copy of) mod, and then the function could do
+               whatever it wants with it.)
             */
             catch scalar exocheck = feval(exo_restrict, M, mod)
-            if $error 
+            if $error
                 print "Problem with super-exotic restriction --"
                 print " review and revise your restriction function call string"
                 print " and associated function definition."
                 funcerr "Checking super-exotic restriction failed"
             endif
-            
+
         else
             catch scalar exocheck = @exo_restrict
             if $error || !ok(exocheck)
@@ -318,11 +318,11 @@ function bundles SVAR_SRdraw(bundle *mod, int rep, bool DO_BAYES[0],
     # If the DO_BAYES flag is on, the VAR parameters (including Sigma)
     # are resampled too; otherwise, they are kept fixed at the ols
     # estimates.
-    # (Since DO_BAYES just addresses parameter uncertainty using the 
-    # frequentist-estimate of the var-cov, it basically uses an 
+    # (Since DO_BAYES just addresses parameter uncertainty using the
+    # frequentist-estimate of the var-cov, it basically uses an
     # uninformative prior; perhaps call it something else in the future.)
     #
-    # this version generalises a previous version of SVAR_SRdraw 
+    # this version generalises a previous version of SVAR_SRdraw
     # so as to allow for mixed restrictions
 
     errorif( !inbundle(mod, "SRest") && !inbundle(mod, "exoticSR"), "No set id restrictions found")
@@ -358,12 +358,12 @@ function bundles SVAR_SRdraw(bundle *mod, int rep, bool DO_BAYES[0],
     # (should not be empty now that we do not allow exotic restrictions by themselves)
     errorif(!rows(mod.SRest), "Need some (non-exotic) set-ID restrictions!")
     matrix shocks = values(mod.SRest[,6])
-    
+
     # do we have exotic restrictions?
     n_exotic = get_n_exotic(mod)
-    
+
     # add the shocks (their positions among all shocks) from exotic restrictions
-    # (this should be redundant now, since we impose earlier that a shock cannot only be 
+    # (this should be redundant now, since we impose earlier that a shock cannot only be
     #  identified through an exotic restriction)
     matrix allshocks = n_exotic ? values(shocks | flatten(mod.exoticSR.eshocks,TRUE)) : shocks
     errorif(nelem(allshocks) != nelem(shocks), "shouldn't happen")
@@ -371,7 +371,7 @@ function bundles SVAR_SRdraw(bundle *mod, int rep, bool DO_BAYES[0],
     # Now extract the corresponding shock names
     strings temp = mod.snames[allshocks]
     strings mod.SRid_snames = temp 	 # workaround (old?) gretl bug to ensure strings type even if 1 elem
-    
+
     # responses to be cumulated?
     matrix to_cum = mod.ncumul ? mod.cumul : {}
 
@@ -381,25 +381,25 @@ function bundles SVAR_SRdraw(bundle *mod, int rep, bool DO_BAYES[0],
 
     # this bundle contains the necessary information for generating the rotations
     bundle b = _(B=B, Sigma=mod.Sigma, exoterms=rows(mod.mu),
-		 df = mod.T - rows(B), T=mod.T)
+      df = mod.T - rows(B), T=mod.T)
 
     # Handle the zero constraints for the mixed case, if any (note: this puts zc into b).
     # (Remark: We fixed the problem that purely exotic-restricted shocks weren't really
     # covered by this setup simply by requiring that all set-ID'ed shocks must also have
     # a more standard [non-exotic] restriction underneath.)
-    matrix zc_shocks = add_zero_constr(mod, shocks, &b) 
-    
+    matrix zc_shocks = add_zero_constr(mod, shocks, &b)
+
     # for the future: set a matrix for keeping some shocks from being rotated
     # eventually, this could probably be inferred from the model bundle
     # 05/07/24: maybe this doesn't apply now that we have zero restrictions
-    # (Downstream this only applies to non-zero restrictions, but  
+    # (Downstream this only applies to non-zero restrictions, but
     #  why would you not want to rotate?? (sven))
     rot_only = {}
 
     loop while good<rep && iter<=maxiter
 
         # --- first just using non-exotic restrictions ---
-        # We will always have at least one non-exotic set-id'd shock, by 
+        # We will always have at least one non-exotic set-id'd shock, by
         # assumption/requirement. Otherwise id_matrix is empty.
 
         # generate the random rotation matrix and, optionally, resample
@@ -410,16 +410,16 @@ function bundles SVAR_SRdraw(bundle *mod, int rep, bool DO_BAYES[0],
         # analyzing how the drawn potential C columns can be shuffled around
         # and sign-flipped to fulfill the defined restrictions
         matrix id_matrix = get_id_mat(mod, shocks, irfs) # DO_NORM now optional
-	
+
         if 0
             printf "iter = %d (good = %d)\n", iter, good
             printf "M[0] =\n%8.3f\n", irfs[1]
             printf "id_matrix =\n%8.3f\n", id_matrix
         endif
-	
+
         # Start checking the results
         chk = rows(id_matrix) == rows(shocks)
-        
+
         # For the standard set-ID'ed case, a check on whether
         # all defined shock restrictions can be properly and uniquely
         # matched; for the mixed-zero case, fail the check for those draws
@@ -429,12 +429,12 @@ function bundles SVAR_SRdraw(bundle *mod, int rep, bool DO_BAYES[0],
 
         if chk
             if mod.n == rows(shocks)
-                # complete system 
-                # (was nSetIdShocks; 'shocks' refers to non-exotic set-ID'd, 
+                # complete system
+                # (was nSetIdShocks; 'shocks' refers to non-exotic set-ID'd,
                 #  so "complete" is defined against that measure)
                 b.Q = b.rot * id_matrix'
-                
-                # So we save b.Q only if enough shocks are covered/addressed by 
+
+                # So we save b.Q only if enough shocks are covered/addressed by
                 # restrictions. What do we need it for, down the road?
             endif
 
@@ -443,8 +443,8 @@ function bundles SVAR_SRdraw(bundle *mod, int rep, bool DO_BAYES[0],
             # id analysis that passed the checks.
             # (basically, swapping and sign flips)
 
-            if nelem(id_matrix) 
-                # (this id_matrix check should be redundant because could only 
+            if nelem(id_matrix)
+                # (this id_matrix check should be redundant because could only
                 #  happen for purely exotic restrictions, which is disallowed)
                 loop i = 1..nelem(irfs)
                     irfs[i] = irfs[i] * id_matrix'
@@ -462,28 +462,28 @@ function bundles SVAR_SRdraw(bundle *mod, int rep, bool DO_BAYES[0],
                 loop i = 1..n_exotic
 
                     # With the SEMI_EXOT algorithm active
-                    # in get_id_mat, we skip those restrictions in this round, 
-                    # analyzing only the really exotic 
+                    # in get_id_mat, we skip those restrictions in this round,
+                    # analyzing only the really exotic
                     # (and of course super-exotic) restrictions.
-                    # (Although in principle it should just be redundant 
+                    # (Although in principle it should just be redundant
                     # and not do real harm.)
-                     
+
                     if inbundle(mod, "SEMI_EXOT") && mod.SEMI_EXOT == TRUE
                         # debug
-#                         print "in former exotic check..."
-#                         print i
-#                         eval nelem(mod.exoticSR.eshocks[i])
-#                         eval mod.exoticSR.super[i]
-                        
-                        if nelem(mod.exoticSR.eshocks[i] > 1) || mod.exoticSR.super[i] == TRUE
-                    out = exotic_inner_check(&chk, i, mod, irfs)
+                        #                         print "in former exotic check..."
+                        #                         print i
+                        #                         eval nelem(mod.exoticSR.eshocks[i])
+                        #                         eval mod.exoticSR.super[i]
+
+                        if nelem(mod.exoticSR.eshocks[i]) > 1 || mod.exoticSR.super[i] == TRUE
+                            out = exotic_inner_check(&chk, i, mod, irfs)
                         else
                             out = 0
                         endif
                     else
                         out = exotic_inner_check(&chk, i, mod, irfs)
                     endif
-                    
+
                     if out
                         break
                     endif
@@ -534,7 +534,7 @@ function bundles SVAR_SRdraw(bundle *mod, int rep, bool DO_BAYES[0],
         matrix mod.SRirfmeds  = IrfData.irfSRmeds # medians
 
         # also store everything in the main bundle if wanted
-        if inbundle(mod, storeSRirfs) && mod.storeSRirfs
+        if inbundle(mod, "storeSRirfs") && mod.storeSRirfs
             # (idiom possible because for SR we require recent gretl)
             mod.acc_draws = drawn
         endif
@@ -561,8 +561,8 @@ function void SVAR_spagplot(const bundle mod,
 
     # get shock number
     matrix snum = instrings(mod.SRid_snames, sname)
-    errorif( !nelem(snum), sprintf("The given shock %s is not set-identified, not allowed", sname)) 
-    
+    errorif( !nelem(snum), sprintf("The given shock %s is not set-identified, not allowed", sname))
+
     # get var number
     matrix vnum = instrings(mod.Ynames, vname)
     if !nelem(vnum)
@@ -579,10 +579,10 @@ function void SVAR_spagplot(const bundle mod,
         # Vnum and snum should be 1x1 here.
         # By using snum from above, it seems that this operation assumes that
         #  the nested 'irfs' member only holds results for the set-ID'd case.
-        #  (Otherwise the index will be wrong if the SRid shocks aren't 
+        #  (Otherwise the index will be wrong if the SRid shocks aren't
         #   all ordered before all the others.)
         # TODO Is this assumption correct?
-         
+
         IRFs[,i] = drill(mod.acc_draws[i].irfs, vnum[1], snum[1])
     endloop
 
@@ -663,7 +663,7 @@ function void SVAR_SRirf(const bundle mod "the model bundle",
     # The function now also returns all the plotting codes as strings array
     # for further use. (return value was void before)
     # (The plots are all still displayed; might become an option in the future.)
-                              
+
     # TODO: check if it makes sense to use the existing IRFgrph and
     #       IRFsave functions internally
     #       (perhaps the code here is actually better (more modern))
@@ -693,16 +693,16 @@ function void SVAR_SRirf(const bundle mod "the model bundle",
     errorif( !nelem(wshoix), "No matching shock names found")
 
     if STORE
-    # initialize containers for the plotting codes
-    string tempplotcode
-    strings plotcodes = array(nelem(wshoix) * nelem(wvarix))
+        # initialize containers for the plotting codes
+        string tempplotcode
+        strings plotcodes = array(nelem(wshoix) * nelem(wvarix))
         gpopts = "--outbuf=tempplotcode"
     else
         gpopts = "--output=display"
     endif
-    
+
     count = 1
-    
+
     ## The actual plotting
     loop metaj = 1..nelem(wshoix) # for the shocks
         j = wshoix[metaj]
@@ -725,9 +725,9 @@ function void SVAR_SRirf(const bundle mod "the model bundle",
                 printf "set title '%s shock -> %s'", mod.SRid_snames[j], \
                   mod.Ynames[i]
             end plot @gpopts
-            
+
             if STORE
-            # and store
+                # and store
                 string plotcodes[count++] = tempplotcode
             endif
         endloop
@@ -773,11 +773,27 @@ function scalar SVAR_SRgetbest(bundle *mod,
     finix = startix + length
     matrix center = !disttarg ? mod.SRirfmeans : mod.SRirfmeds
 
-    # pick the right position in the matrix:
-    # (taking into account partial identification, i.e.
-    #  less id'ed shocks than variables)
-    scalar v_ix = instrings(mod.Ynames, vname)
-    scalar s_ix = instrings(mod.SRid_snames, sname)
+    # pick the right position in the matrix: (taking into account partial
+    # identification, i.e. less id'ed shocks than variables)
+
+    matrix tmp = instrings(mod.Ynames, vname)
+    if rows(tmp) == 1
+        scalar v_ix = tmp
+    elif rows(tmp) == 0
+        errorif(1, sprintf("%s is not a valid variable name", vname))
+    else
+        errorif(1, "shouldn't happen")
+    endif
+
+    matrix tmp = instrings(mod.SRid_snames, sname)
+    if rows(tmp) == 1
+        scalar s_ix = tmp
+    elif rows(tmp) == 0
+        errorif(1, sprintf("%s is not a valid shock name", sname))
+    else
+        errorif(1, "shouldn't happen")
+    endif
+
     k = (s_ix - 1) * nelem(mod.Ynames) + v_ix
 
     center = center[,k]
@@ -818,7 +834,7 @@ function scalar SRgetbest(bundle *mod,
     printf "SVAR version 2.0 and will stop working at some point.\n\n"
     printf "You may want to replace the call to SRgetbest() with the new\n"
     printf "name SVAR_SRgetbest().\n\n"
-    
+
     ret = SVAR_SRgetbest(&mod, vname, sname, ini, length, disttarg, loss)
     return ret
 end function

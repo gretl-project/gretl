@@ -2945,10 +2945,15 @@ static int save_var_labels_to_array (const DATASET *dset,
     return err;
 }
 
+/* Modified 2026-12-13 to save just those markers in the current sample
+   range. See https://sourceforge.net/p/gretl/bugs/348/
+*/
+
 static int save_obs_markers_to_array (const DATASET *dset,
                                       const char *aname)
 {
     gretl_array *a = NULL;
+    int n = dset->t2 - dset->t1 + 1;
     int err = 0;
 
     if (gretl_is_series(aname, dset)) {
@@ -2958,7 +2963,7 @@ static int save_obs_markers_to_array (const DATASET *dset,
     }
 
     if (!err) {
-        a = gretl_array_new(GRETL_TYPE_STRINGS, dset->n, &err);
+        a = gretl_array_new(GRETL_TYPE_STRINGS, n, &err);
     }
 
     if (!err) {
@@ -2967,10 +2972,10 @@ static int save_obs_markers_to_array (const DATASET *dset,
 
     if (!err) {
         char *marker;
-        int i;
+        int t, i;
 
-        for (i=0; i<dset->n; i++) {
-            marker = dset->S[i];
+        for (t=dset->t1, i=0; t<dset->t2; t++, i++) {
+            marker = dset->S[t];
             gretl_array_set_element(a, i, marker != NULL ? marker : "",
                                     GRETL_TYPE_STRING, 1);
         }

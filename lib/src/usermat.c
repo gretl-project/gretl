@@ -1390,7 +1390,7 @@ int umatrix_set_names_from_list (gretl_matrix *M,
 	    }
 	}
 	for (i=0; i<n && !err; i++) {
-	    S[i] = gretl_strndup(dset->varname[list[i+1]], 12);
+	    S[i] = gretl_strdup(dset->varname[list[i+1]]);
 	    if (S[i] == NULL) {
 		err = E_ALLOC;
 	    }

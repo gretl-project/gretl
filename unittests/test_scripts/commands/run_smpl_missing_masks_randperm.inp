@@ -1,0 +1,58 @@
+set verbose off
+clear
+set assert stop
+
+# Given series with scattered NAs, when we subsample on missing-value
+# criteria, then the surviving observations must match a direct count
+
+nulldata 60
+series x = index
+series y = (x % 7 == 0) ? NA : x
+series z = (x % 11 == 0) ? NA : x
+series w = (x % 7 == 0 && x % 11 == 0) ? NA : x
+series e1 = (x <= 30) ? NA : x
+series e2 = (x % 2 == 0) ? NA : x
+
+scalar n_yz = sum(!ok(y) || !ok(z))
+scalar n_all = sum(!ok(y) || !ok(z) || !ok(w) || !ok(e1) || !ok(e2))
+
+smpl --no-missing y z
+assert($nobs == 60 - n_yz)
+assert(sum(ok(y) && ok(z)) == $nobs)
+smpl full
+
+smpl --no-missing
+assert($nobs == 60 - n_all)
+assert(sum(ok(y) && ok(z) && ok(w) && ok(e1) && ok(e2)) == $nobs)
+smpl full
+
+# ... and dropping only all-missing rows: build rows where every
+# non-generic series is NA
+
+series a = (x % 5 == 0) ? NA : x
+series b = (x % 5 == 0) ? NA : x
+smpl --no-all-missing a b
+assert($nobs == 48)
+assert(sum(ok(a)) == 48)
+smpl full
+
+# Given a fixed seed, randperm() gives a reproducible permutation of
+# 1..n with no repeats; the values below were produced by the original
+# (array-removal) implementation
+
+set seed 777
+matrix p = randperm(10)
+assert(sum(p) == 55)
+assert(nelem(values(p)) == 10)
+assert(p == {4,10,9,1,8,7,3,5,2,6})
+
+set seed 3
+matrix big = randperm(5000)
+assert(sum(big) == 5000*5001/2)
+assert(nelem(values(big)) == 5000)
+
+set seed 3
+matrix part = randperm(5000, 7)
+assert(nelem(values(part)) == 7)
+assert(max(part) <= 5000 && min(part) >= 1)
+assert(part == big[1:7])

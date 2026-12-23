@@ -846,9 +846,8 @@ void filter_gnuplot_file (int mono, const char *inpname,
     }
 }
 
-/* note @termstr will be non-NULL only if we're being
-   called from the interactive PDF/EPS preview or save
-   context
+/* revise_plot_file: @termstr will be non-NULL only if we're being
+   called from the interactive PDF/EPS preview or save context.
 */
 
 static int revise_plot_file (GPT_SPEC *spec,
@@ -875,11 +874,13 @@ static int revise_plot_file (GPT_SPEC *spec,
     }
 
     if (outname != NULL && *outname != '\0') {
-        if (termstr == NULL) {
-            termstr = gretl_gnuplot_term_line(spec->termtype,
-                                              spec->code,
-                                              spec->flags,
-                                              spec->fontstr);
+        if (termstr == NULL && spec->termtype == GP_TERM_PNG) {
+	    termstr = get_png_line_for_plotspec(spec);
+	} else if (termstr == NULL) {
+	    termstr = gretl_gnuplot_term_line(spec->termtype,
+					      spec->code,
+					      spec->flags,
+					      spec->fontstr);
         }
         fprintf(fpout, "%s\n", termstr);
         if (mono) {

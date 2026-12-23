@@ -3985,7 +3985,8 @@ static void perm (double *v, int n, int i, double *p, int *pk)
 {
     int	j, k = *pk;
 
-    if (i == n) {
+    if (i >= n-1) {
+	/* the last element is already in place */
 	for (j=0; j<n; j++) {
 	    p[k] = v[j];
 	    k++;
@@ -3993,7 +3994,7 @@ static void perm (double *v, int n, int i, double *p, int *pk)
 	*pk = k;
     } else {
 	/* recurse over the permutations from index i to n-1 */
-	int tmp;
+	double tmp;
 
 	for (j=i; j<n; j++) {
 	    /* swap elements i and j */
@@ -4011,7 +4012,7 @@ static void perm (double *v, int n, int i, double *p, int *pk)
 
 /**
  * gretl_permute:
- * @v: m-vector (1 < m <= 8) whose elements should be permuted.
+ * @v: m-vector (1 < m <= 10) whose elements should be permuted.
  * @err: location to receive error code.
  *
  * Returns: on successful completion, an m x n matrix, where
@@ -4026,8 +4027,7 @@ gretl_matrix *gretl_permute (gretl_vector *v, int *err)
     int m = gretl_vector_get_length(v);
     int n, i, k;
 
-    if (m < 2 || m > 8) {
-	/* maybe 8 is too cautious? */
+    if (m < 2 || m > 10) {
 	*err = E_INVARG;
 	return NULL;
     }
@@ -4039,7 +4039,7 @@ gretl_matrix *gretl_permute (gretl_vector *v, int *err)
     }
 
     /* allocate storage */
-    P = gretl_zero_matrix_new(m, n);
+    P = gretl_matrix_alloc(m, n);
     if (P == NULL) {
 	*err = E_ALLOC;
 	return NULL;

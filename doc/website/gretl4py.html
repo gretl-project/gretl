@@ -59,6 +59,13 @@
   to the wider scientific-computing ecosystem.
 </p>
 
+<p>
+  <b>Current release: gretl4py 0.70.</b> This release introduces
+  integrated Matplotlib graphics, MPI support for compatible gretl
+  function packages, a revised forecasting interface, and numerous
+  improvements to matrix operations, estimation and reliability.
+</p>
+
 <h2>Highlights</h2>
 
 <p>gretl4py provides, among other things:</p>
@@ -68,7 +75,7 @@
       <a href="https://pybind11.readthedocs.io/" target="_blank">pybind11</a>;</li>
   <li>econometric estimation, including OLS, WLS, IV, limited-dependent-variable,
       count, duration, panel, dynamic-panel, AR/ARIMA, GARCH, MIDAS,
-      VAR/VECM, nonlinear, maximum-likelihood and GMM models;</li>
+      VAR/VECM models;</li>
   <li>econometric and statistical tests for datasets and fitted models;</li>
   <li>estimator-specific model classes with post-estimation diagnostics,
       forecasting, restrictions, residuals, fitted values, and other
@@ -86,13 +93,17 @@
       the libgretl namespace;</li>
   <li>data transformations, filtering, forecasting, and data-management
       functionality;</li>
-  <li>plotting support integrated with matplotlib.</li>
+  <li>MPI-based parallel computation in compatible gretl function packages;</li>
+  <li>integrated Matplotlib graphics using the bundled gp-executor
+      plot translator, without requiring a separate gnuplot installation.</li>
 </ul>
 
 <p>
-  Current releases support Python 3.11, 3.12, 3.13, and 3.14.
-  Pre-built packages are available for the supported operating systems
-  and architectures.
+  Version 0.70 provides pre-built wheels for Python 3.12, 3.13 and 3.14
+  on GNU/Linux (x86-64, manylinux_2_28), MS Windows (x86-64 and ARM64),
+  and macOS (10.15 or later, universal2 for Intel and Apple Silicon).
+  All 12 release wheels use the same libgretl source revision and
+  include gptranslate 0.20.0.
 </p>
 
 <h2>Install</h2>
@@ -124,7 +135,8 @@ python.exe -m pip install gretl4py
 <h3>Conda</h3>
 
 <p>
-  Pre-built gretl4py packages are also available through Conda:
+  gretl4py packages are also distributed through Conda.
+  Availability of version 0.70 may differ from PyPI:
 </p>
 
 <pre>
@@ -145,8 +157,11 @@ conda install -c marcin_gretlconference.org gretl4py
 
 <ul>
   <li>
-    On macOS, gretl4py should be installed in user space using the
-    <kbd>--user</kbd> option.
+    On macOS, use <kbd>--user</kbd> when installing outside a virtual
+    environment. For interactive graphics on macOS Catalina, PyQt5
+    5.15.10 has been tested successfully. On newer macOS systems,
+    PySide6 can be used with the QtAgg backend. Set <kbd>QT_API</kbd>
+    to <kbd>pyqt5</kbd> or <kbd>pyside6</kbd> as appropriate.
   </li>
 
   <li>
@@ -286,6 +301,28 @@ df = data.to_pandas()
   for subsequent processing and visualization.
 </p>
 
+<h2>Graphics</h2>
+
+<p>
+  The bundled gp-executor translates gretl plot commands into Matplotlib
+  code. Figures returned by gretl4py can be customized and exported
+  using the standard Matplotlib API. For example:
+</p>
+
+<pre>
+import gretl
+
+gretl.set_plot_auto_show(False)
+data = gretl.get_data("denmark.gdt", quiet=True)
+fig = data.plot("LRY", time_series=True, with_lines=True)
+fig.savefig("LRY.pdf", bbox_inches="tight")
+</pre>
+
+<p>
+  Automatic display can be restored with
+  <kbd>gretl.set_plot_auto_show(True)</kbd>.
+</p>
+
 <h2>gretl function packages</h2>
 
 <p>
@@ -327,6 +364,22 @@ gretl.BMA_Print(result)
   gretl4py bindings.
 </p>
 
+<h2>Parallel computation with MPI</h2>
+
+<p>
+  Compatible gretl function packages can use MPI directly from Python.
+  The macOS universal2 wheels include a self-contained Open MPI runtime
+  for both Intel and Apple Silicon, without requiring a separate Open MPI
+  or Gretl.app installation. MPI has been tested on all release platforms.
+  An alternative launcher can be selected using
+  <kbd>gretl.set_mpi_launcher()</kbd>.
+</p>
+
+<pre>
+import gretl
+gretl.mpitest()
+</pre>
+
 <h2>Examples and demonstrations</h2>
 
 <p>
@@ -349,14 +402,14 @@ gretl/examples/packages/
 <p>More extensive demonstrations are available under:</p>
 
 <pre>
-demo/
+demo/stable/
 </pre>
 
 <p>
   These cover data handling, matrices, bundles, estimation, model
   diagnostics, forecasting, VAR/VECM functionality, filters, nonlinear
   models, function packages, hansl interoperability, and other
-  gretl4py features.
+  gretl4py features. Experimental examples are kept separately.
 </p>
 
 <h2>Building from source</h2>
@@ -366,7 +419,7 @@ demo/
   Source builds use the
   <a href="https://mesonbuild.com/" target="_blank">Meson</a>
   build system and Ninja and require a suitable libgretl development
-  environment and a C++17 compiler.
+  environment (ABI 57 or later) and a C++17 compiler.
 </p>
 
 <p>
@@ -409,7 +462,11 @@ demo/
 <ul>
   <li>
     <a href="https://sourceforge.net/p/gretl/gretl4py/ci/master/tree/"
-       target="_blank">source repository</a>
+       target="_blank">source repository (SourceForge)</a>
+  </li>
+  <li>
+    <a href="https://github.com/marcingretl/gretl4py"
+       target="_blank">source repository (GitHub)</a>
   </li>
   <li>
     <a href="https://pypi.org/project/gretl4py/"
@@ -444,7 +501,7 @@ demo/
   marcin(at)gretlconference(dot)org
 </p>
 
-<p>Last updated: 2026-10-06</p>
+<p>Last updated: 2026-12-23</p>
 
 </body>
 </html>

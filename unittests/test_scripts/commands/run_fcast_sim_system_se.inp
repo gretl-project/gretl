@@ -1,0 +1,120 @@
+set verbose off
+clear
+set assert stop
+
+# Given a 3SLS system with identities and lagged endogenous
+# variables (Klein model), so that Gamma != I and A != 0
+open klein.gdt --preserve --quiet
+series W = Wp + Wg
+series A = t + (1918 - 1931)
+series K1 = K(-1)
+list Ylist = C I Wp P W X K
+list Xlist = Wg G T A
+
+# 1919 is incomplete: build reference data from 1920 on
+smpl 1920 1941
+matrix YY = {Ylist}
+matrix XX = ones(22,1) ~ {Xlist}
+smpl 1921 1937
+system method=3sls
+    equation C 0 P P(-1) W
+    equation I 0 P P(-1) K1
+    equation Wp 0 X X(-1) A
+    identity P = X - T - Wp
+    identity W = Wp + Wg
+    identity X = C + I + G
+    identity K = K1 + I
+    endog C I Wp P W X K
+end system
+matrix cc = $coeff
+matrix S = zeros(7,7)
+S[1:3,1:3] = $sigma
+smpl full
+
+# and the structural matrices built independently from the coefficients
+matrix GG = I(7)
+matrix AA = zeros(7,7)
+matrix BB = zeros(7,5)
+GG[1,4] = -cc[2]
+GG[1,5] = -cc[4]
+AA[1,4] = cc[3]
+BB[1,1] = cc[1]
+GG[2,4] = -cc[6]
+AA[2,4] = cc[7]
+AA[2,7] = cc[8]
+BB[2,1] = cc[5]
+GG[3,6] = -cc[10]
+AA[3,6] = cc[11]
+BB[3,1] = cc[9]
+BB[3,5] = cc[12]
+GG[4,6] = -1
+GG[4,3] = 1
+BB[4,4] = -1
+GG[5,3] = -1
+BB[5,2] = 1
+GG[6,1] = -1
+GG[6,2] = -1
+BB[6,3] = 1
+GG[7,2] = -1
+AA[7,7] = 1
+
+# When we compute the reduced-form forecast error covariance
+# recursion V_h = R V_{h-1} R' + Q, with R = inv(G)*A and
+# Q = inv(G)*S*inv(G)'
+matrix GI = inv(GG)
+matrix R = GI*AA
+matrix Q = GI*S*GI'
+matrix se1 = sqrt(diag(Q))'
+matrix D = zeros(4,7)
+matrix SE = zeros(4,7)
+matrix V = zeros(7,7)
+matrix prev = YY[18,]'
+loop h=1..4 --quiet
+    scalar tt = 18+h
+    prev = GI*(AA*prev+BB*XX[tt,]')
+    D[h,] = prev'
+    V = R*V*R'+Q
+    SE[h,] = sqrt(diag(V))'
+endloop
+scalar cv = critical(t, 13, 0.025)
+
+# Then dynamic forecasts match, points and standard errors
+fcast 1938 1941 --dynamic --quiet
+bundle bd = $result
+assert(max(abs(bd.fcast - D)) < 1.0e-8)
+assert(max(abs(bd.fcse - SE)) < 1.0e-8)
+assert(max(abs(bd.lower - (D - cv*SE))) < 1.0e-8)
+assert(max(abs(bd.upper - (D + cv*SE))) < 1.0e-8)
+
+# and so do out-of-sample forecasts
+fcast --out-of-sample --quiet
+bundle bo = $result
+assert(max(abs(bo.fcse - SE)) < 1.0e-8)
+
+# and a forecast for a single identity variable
+fcast 1938 1941 K --quiet
+bundle bk = $result
+assert(max(abs(bk.fcse - SE[,7])) < 1.0e-8)
+
+# and the structural-A recursion (the old bug) is distinguishable
+matrix Vbad = zeros(7,7)
+matrix SEbad = zeros(4,7)
+loop h=1..4 --quiet
+    Vbad = AA*Vbad*AA'+Q
+    SEbad[h,] = sqrt(diag(Vbad))'
+endloop
+assert(max(abs(SEbad - SE)) > 1.0)
+
+# When we forecast statically
+fcast 1938 1941 --static --quiet
+bundle bs = $result
+# Then the one-step SE is sqrt(diag(Q)) for all variables, including
+# identities, and equals the h=1 dynamic SE
+assert(max(abs(bs.fcse - ones(4,1)*se1)) < 1.0e-8)
+assert(max(abs(bs.fcse[1,] - SE[1,])) < 1.0e-8)
+
+# and a mixed in-sample/out-of-sample range
+fcast 1935 1941 --quiet
+bundle bm = $result
+matrix SM = (ones(3,1)*se1) | SE
+assert(max(abs(bm.fcse - SM)) < 1.0e-8)

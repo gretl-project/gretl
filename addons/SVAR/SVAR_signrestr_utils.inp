@@ -79,7 +79,7 @@ function matrices muVARparU_mayberedr(const bundle Smod, matrix Bofonedraw[null]
     else
         # need to use the resids associated with re-drawn coefficients
         matrix mu = Bofonedraw[1 : Smod.k ,]
-        matrix VARpar = Bofonedraw[Smod.k + 1 : ,]
+        matrix VARpar = Bofonedraw[Smod.k + 1 : ,]'
         matrix resids = Smod.Y[Smod.p + 1 : ,] - Smod.mreg * Bofonedraw
     endif
 
@@ -352,11 +352,11 @@ function matrix get_id_mat (const bundle mod, const matrix shocks,
 
         # The special SEMI_EXOT algorithm isn't used by default yet...
         if inbundle(mod, "SEMI_EXOT") && mod.SEMI_EXOT == TRUE
-            if contains(i, all_eshocks)	# shock i has one or more exotic restrictions
+            if contains(shocks[i], all_eshocks)	# shock i has one or more exotic restrictions
                 # debug
                 # print "after first contains check" 
                 
-                matrix semi_exotic_result = semi_exotic_check(i, mod, irfs)
+                matrix semi_exotic_result = semi_exotic_check(shocks[i], mod, irfs)
                 
                 # combine with id_matrix row; we cannot preserve the 
                 # -1s (sign flips) there for this shock

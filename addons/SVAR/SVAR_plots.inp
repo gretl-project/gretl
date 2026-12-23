@@ -171,8 +171,8 @@ function void IRFsave(string outfilename, bundle *obj, int snum,
     endif
 
     scalar sfrom sto vfrom vto
-    is_srange = range(snum, n, &sfrom, &sto)
-    is_vrange = range(vnum, n, &vfrom, &vto)
+    is_srange = plot_range(snum, n, &sfrom, &sto)
+    is_vrange = plot_range(vnum, n, &vfrom, &vto)
 
     # do checks
     loop snum = sfrom .. sto
@@ -226,7 +226,7 @@ function void IRFsave(string outfilename, bundle *obj, int snum,
                 strings be = splitfname(outfilename)[2:3]	# gives 2-elem array, was basename
                 if is_vrange	 # several v indices
                     if is_srange # several s indices
-                        tmpout = sprintf("%s_%d%d.%s", be[1], snum, vnum, be[2])
+                        tmpout = sprintf("%s_%d_%d.%s", be[1], snum, vnum, be[2])
                     else
                         tmpout = sprintf("%s_%d.%s", be[1], vnum, be[2])
                     endif
@@ -329,7 +329,7 @@ function void FEVDsave(string outfilename, bundle *obj, int vnum[0], \
     errorif(!inbundle(obj, "type"), "Missing info, not a valid SVAR bundle")
     scalar n = obj.n
     scalar vfrom vto
-    is_vrange = range(vnum, n, &vfrom, &vto)
+    is_vrange = plot_range(vnum, n, &vfrom, &vto)
     matrix Fmat = FEVD(&obj, drawix)
 
     # prepare title amendment in SR case
@@ -439,7 +439,7 @@ function void HDsave(string outfilename, bundle *obj, int vnum[0],
     # Interpret vnum==0 as meaning "all 1..n"
     scalar n = obj.n
     scalar vfrom vto
-    is_vrange = range(vnum, n, &vfrom, &vto)
+    is_vrange = plot_range(vnum, n, &vfrom, &vto)
 
     if outfilename == "display"
         string tmpout = "display"

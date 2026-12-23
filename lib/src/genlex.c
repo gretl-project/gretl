@@ -615,6 +615,7 @@ struct str_table funcs[] = {
     { F_PERMUTE,   "permute"},
     { F_STEAL,     "steal" },
     { F_DONATE,    "donate" },
+    { F_LISTINFO,  "listinfo"},
     { 0,           NULL }
 };
 

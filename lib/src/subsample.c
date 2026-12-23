@@ -264,37 +264,6 @@ static char *make_submask (int n)
     return mask;
 }
 
-#if 0 /* may be wanted again? */
-
-static void debug_print_submask (char *mask, char *msg)
-{
-    if (mask == NULL) {
-	fprintf(stderr, "%s: NULL\n", msg);
-    } else if (mask == RESAMPLED) {
-	fprintf(stderr, "%s: RESAMPLED\n", msg);
-    } else {
-	char *s = mask;
-
-	fprintf(stderr, "%s: ", msg);
-
-	while (*s != SUBMASK_SENTINEL) {
-	    if (*s == 0) {
-		fputc('0', stderr);
-	    } else if (*s == 1) {
-		fputc('1', stderr);
-	    } else if (*s == 'p') {
-		fputc('p', stderr);
-	    } else {
-		fputc('?', stderr);
-	    }
-	    s++;
-	}
-	fputc('\n', stderr);
-    }
-}
-
-#endif
-
 void set_dataset_resampled (DATASET *dset, unsigned int seed)
 {
     dset->submask = RESAMPLED;
@@ -474,8 +443,8 @@ static int ts_contig (const char *ts, int T)
     return n >= 2 && contig;
 }
 
-/* For forecasting purposes, check to see if a subsample mask represents
-   a sub-sampling of a panel dataset in the time dimension only.
+/* Check whether a subsample mask represents a sub-sampling of a panel
+   dataset in the time dimension only.
 */
 
 static int is_panel_time_sample (const char *mask,
@@ -498,12 +467,12 @@ static int is_panel_time_sample (const char *mask,
     for (i=0; i<N && ret; i++) {
 	for (t=0; t<T && ret; t++) {
 	    if (i == 0) {
-		/* first unit sets the pattern */
+		/* the first unit sets the pattern */
 		if (mask[s]) {
 		    ts[t] = 1;
 		}
 	    } else if ((mask[s] && !ts[t]) || (ts[t] && !mask[s])) {
-		/* subsequent units must match */
+		/* and subsequent units must match */
 		ret = 0;
 	    }
 	    s++;
@@ -596,7 +565,7 @@ static int update_case_markers (const DATASET *dset)
     return err;
 }
 
-static int add_new_vars_to_full (DATASET *dset)
+static int add_new_series_to_full (DATASET *dset)
 {
     int V1 = dset->v;
     int V0 = fullset->v;
@@ -614,7 +583,7 @@ static int add_new_vars_to_full (DATASET *dset)
     }
 
 #if SUBDEBUG
-    fprintf(stderr, "add_new_vars_to_full:\n");
+    fprintf(stderr, "add_new_series_to_full:\n");
     fprintf(stderr, " V1 = dset->v = %d; V0 = fullset->v = %d\n",
 	    V1, V0);
     fprintf(stderr, " dset->Z = %p, fullset->Z = %p\n", (void *) dset->Z,
@@ -630,7 +599,11 @@ static int add_new_vars_to_full (DATASET *dset)
 
     fullset->Z = newZ;
 
-    for (i=V0; i<dset->v && !err; i++) {
+    for (i=V0; i<V1; i++) {
+	fullset->Z[i] = NULL;
+    }
+
+    for (i=V0; i<V1 && !err; i++) {
 #if FULLDEBUG
 	fprintf(stderr, "adding to full: var %d (%s, level %d)\n",
 		i, dset->varname[i], series_get_stack_level(dset, i));
@@ -642,6 +615,10 @@ static int add_new_vars_to_full (DATASET *dset)
     }
 
     if (err) {
+	for (i=V0; i<V1; i++) {
+	    free(fullset->Z[i]);
+	    fullset->Z[i] = NULL;
+	}
 	return E_ALLOC;
     }
 
@@ -672,15 +649,17 @@ static int sync_data_to_full (DATASET *dset)
     update_full_data_values(dset);
 
     /* if case markers were added when subsampled, carry them back */
-    update_case_markers(dset);
+    err = update_case_markers(dset);
 
-    /* delete any newly added hidden vars */
-    err = dataset_destroy_hidden_variables(dset, fullset->v);
+    /* delete any newly added hidden series */
+    if (!err) {
+	err = dataset_destroy_hidden_variables(dset, fullset->v);
+    }
 
-    /* in case any new vars were added when subsampled, try to merge
+    /* in case any new seriess were added when subsampled, try to merge
        them into the full dataset */
     if (!err) {
-	err = add_new_vars_to_full(dset);
+	err = add_new_series_to_full(dset);
     }
 
     return err;
@@ -714,7 +693,7 @@ static void print_mask (const char *mask, const char *s)
 
    The mask returned, if non-NULL, will be the length of the full
    dataset. It will be NULL (without error) if the current dataset is
-   neither subsampled nor range- restricted.
+   neither subsampled nor range-restricted.
 */
 
 static char *make_current_sample_mask (DATASET *dset, int *err)
@@ -974,43 +953,47 @@ static int make_weekday_mask (const DATASET *dset, char *mask)
     }
 }
 
-/* write into @mask: 0 for observations at which _all_ variables
+/* Write into @mask: 0 for observations at which _all_ variables
    (or all variables in @list, if @list is non-NULL) have missing
    values, 1 for all other observations (that have at least one
    non-NA). (Refinement: if no list is given, we ignore the generic
    variables "time" and "index".)
+
+   This is used in implementing the --⁠no-all-missing option for
+   the "smpl" command.
 */
 
 static int
 make_empty_mask (const int *list, const DATASET *dset, char *mask)
 {
-    int i, vi, t, vt;
+    const double *x;
+    int i, t;
 
-    if (list != NULL && list[0] > 0) {
-	/* check specified list of variables */
-	for (t=0; t<dset->n; t++) {
-	    mask[t] = 0;
-	    for (i=1; i<=list[0]; i++) {
-		vi = list[i];
-		if (!na(dset->Z[vi][t])) {
+    for (t=0; t<dset->n; t++) {
+	mask[t] = 0;
+    }
+
+    if (list != NULL) {
+	for (i=1; i<=list[0]; i++) {
+	    x = dset->Z[list[i]];
+	    for (t=0; t<dset->n; t++) {
+		if (!mask[t] && !na(x[t])) {
 		    mask[t] = 1;
-		    break;
 		}
 	    }
 	}
     } else {
-	/* check (almost) all variables */
-	vt = current_series_index(dset, "time");
-	vi = current_series_index(dset, "index");
+	int vt = current_series_index(dset, "time");
+	int vi = current_series_index(dset, "index");
 
-	for (t=0; t<dset->n; t++) {
-	    mask[t] = 0;
-	    for (i=1; i<dset->v; i++) {
-		if (!series_is_hidden(dset, i) &&
-		    i != vt && i != vi &&
-		    !na(dset->Z[i][t])) {
+	for (i=1; i<dset->v; i++) {
+	    if (i == vt || i == vi) {
+		continue;
+	    }
+	    x = dset->Z[i];
+	    for (t=0; t<dset->n; t++) {
+		if (!mask[t] && !na(x[t])) {
 		    mask[t] = 1;
-		    break;
 		}
 	    }
 	}
@@ -1019,36 +1002,39 @@ make_empty_mask (const int *list, const DATASET *dset, char *mask)
     return 0;
 }
 
-/* write into @mask: 0 for observations at which _any_ variable
+/* Write into @mask: 0 for observations at which _any_ variable
    (or any variable in @list, if @list is non-NULL) has a missing
    value, 1 for all other observations.
+
+   This is used in implementing the --⁠no-missing option for the
+   "smpl" command.
 */
 
 static int
 make_missing_mask (const int *list, const DATASET *dset, char *mask)
 {
-    int i, vi, t;
+    const double *x;
+    int i, t;
 
-    if (list != NULL && list[0] > 0) {
-	/* check specified list of variables */
-	for (t=0; t<dset->n; t++) {
-	    mask[t] = 1;
-	    for (i=1; i<=list[0]; i++) {
-		vi = list[i];
-		if (na(dset->Z[vi][t])) {
+    for (t=0; t<dset->n; t++) {
+	mask[t] = 1;
+    }
+
+    if (list != NULL) {
+	for (i=1; i<=list[0]; i++) {
+	    x = dset->Z[list[i]];
+	    for (t=0; t<dset->n; t++) {
+		if (na(x[t])) {
 		    mask[t] = 0;
-		    break;
 		}
 	    }
 	}
     } else {
-	/* check all variables */
-	for (t=0; t<dset->n; t++) {
-	    mask[t] = 1;
-	    for (i=1; i<dset->v; i++) {
-		if (!series_is_hidden(dset, i) && na(dset->Z[i][t])) {
+	for (i=1; i<dset->v; i++) {
+	    x = dset->Z[i];
+	    for (t=0; t<dset->n; t++) {
+		if (na(x[t])) {
 		    mask[t] = 0;
-		    break;
 		}
 	    }
 	}
@@ -1299,6 +1285,7 @@ static int make_random_mask (const char *s, const char *oldmask,
     gretl_matrix *v = NULL;
     int oldn, subn;
     int i, j;
+    int imax = 0;
     int err = 0;
 
     /* how many cases are requested? */
@@ -1308,9 +1295,10 @@ static int make_random_mask (const char *s, const char *oldmask,
 	err = E_INVARG;
     } else if (oldmask != NULL) {
 	/* dataset is already sub-sampled */
+	imax = submask_length(oldmask) - 1; /* omit the sentinel */
 	oldn = 0;
-	for (i=0; i<dset->n; i++) {
-	    if (oldmask[i]) {
+	for (i=0; i<imax; i++) {
+	    if (oldmask[i] == 1) {
 		oldn++;
 	    }
 	}
@@ -1327,17 +1315,19 @@ static int make_random_mask (const char *s, const char *oldmask,
     }
 
     v = gretl_zero_matrix_new(subn, 1);
-    err = fill_permutation_vector(v, oldn);
+    if (v == NULL) {
+	return E_ALLOC;
+    }
+    err = fill_permutation_vector(v, oldn, 1);
     if (err) {
 	gretl_matrix_free(v);
 	return err;
     }
 
-    /* At this point @v will contain @subn indices into the sub-array of
-       1s in @oldmask, or into the observations in @dset if @oldmask is
-       NULL. We need to use these to find the indices of the
-       observations that should be retained by @mask. Sorting of @v
-       might be worthwhile when @oldmask is non-NULL.
+    /* At this point @v will contain @subn pre-sorted indices into the
+       sub-array of 1s in @oldmask, or into the observations in @dset if
+       @oldmask is NULL. We need to use these to find the indices of the
+       observations that should be retained by @mask.
     */
 
     if (oldmask == NULL) {
@@ -1346,16 +1336,17 @@ static int make_random_mask (const char *s, const char *oldmask,
 	    mask[i] = 1;
 	}
     } else {
+	int jmin = 0;
 	int k = 0;
 
-	for (i=0; i<dset->n; i++) {
+	for (i=0; i<imax && jmin<subn; i++) {
 	    if (oldmask[i] == 1) {
 		k++;
-		for (j=0; j<subn; j++) {
-		    if (v->val[j] == (double) k) {
-			mask[i] = 1;
-			break;
-		    }
+		/* @v is sorted, so only its next unused element
+		   can match */
+		if (v->val[jmin] == (double) k) {
+		    mask[i] = 1;
+		    jmin++;
 		}
 	    }
 	}
@@ -1455,15 +1446,20 @@ copy_data_to_subsample (DATASET *subset, const DATASET *dset,
 
     /* copy data values */
     for (i=1; i<maxv; i++) {
+	const double *src = dset->Z[i];
+	double *targ = subset->Z[i];
+
+	if (mask == NULL) {
+	    memcpy(targ, src, dset->n * sizeof *targ);
+	    continue;
+	}
 	s = 0;
 	for (t=0; t<dset->n; t++) {
-	    if (mask == NULL) {
-		subset->Z[i][s++] = dset->Z[i][t];
-	    } else if (mask[t] == 1) {
-		subset->Z[i][s++] = dset->Z[i][t];
+	    if (mask[t] == 1) {
+		targ[s++] = src[t];
 	    } else if (mask[t] == 'p') {
 		/* panel padding */
-		subset->Z[i][s++] = NADBL;
+		targ[s++] = NADBL;
 	    }
 	}
     }
@@ -1540,13 +1536,15 @@ static int copy_periods_list (int *T0, const int *Ti)
 }
 
 /* When sub-sampling panel data on some boolean criterion: see if the
-   exclusion of certain rows leaves a balanced panel.  Note that the
-   requirement is not simply that each unit has the same number of
-   temporal observations -- they must have the _same_ observations,
-   and in addition the observations must be temporally contiguous.
+   exclusion of certain rows leaves a balanced panel. The requirement
+   is not simply that each unit has the same number of temporal
+   observations -- they must have the _same_ observations, and in
+   addition the observations must be temporally contiguous.
 */
 
-static int mask_leaves_balanced_panel (char *mask, const DATASET *dset)
+static int mask_leaves_balanced_panel (char *mask,
+				       const DATASET *dset,
+				       int *tstart)
 {
     int T = dset->pd;
     int *T0, *Ti;
@@ -1587,9 +1585,13 @@ static int mask_leaves_balanced_panel (char *mask, const DATASET *dset)
 	}
     }
 
+    /* check the last unit */
     if (gretl_list_cmp(Ti, T0)) {
-	/* check the last unit */
 	ret = 0;
+    }
+
+    if (ret && tstart != NULL) {
+	*tstart = T0[1];
     }
 
     free(T0);
@@ -1802,6 +1804,16 @@ make_restriction_mask (int mode, const char *s,
     char *mask = NULL;
     int sn = 0, err = 0;
 
+    if (mode == SUBSAMPLE_DROP_MISSING || mode == SUBSAMPLE_DROP_EMPTY) {
+	/* It's OK if @list is NULL -- in which case we check (almost)
+	   all series -- but not OK if it's non-NULL but empty.
+	*/
+	if (list != NULL && list[0] == 0) {
+	    gretl_errmsg_set(_("Invalid (empty) list in smpl"));
+	    return E_INVARG;
+	}
+    }
+
     if (needs_string_arg(mode) && (s == NULL || *s == '\0')) {
 	return E_ARGS;
     }
@@ -1847,6 +1859,25 @@ make_restriction_mask (int mode, const char *s,
 	free(mask);
 	return err;
     } else if (mode != SUBSAMPLE_RANDOM) {
+        if (oldmask != NULL && (dset->t1 > 0 || dset->t2 < dset->n - 1)) {
+            /* The mask was built over all of @dset, but we're cumulating
+               restrictions, so respect the current sample range.
+            */
+            int t, nkeep = 0;
+
+            for (t=0; t<dset->n; t++) {
+                if (t < dset->t1 || t > dset->t2) {
+                    mask[t] = 0;
+                } else if (mask[t]) {
+                    nkeep++;
+                }
+            }
+            if (nkeep == 0) {
+                gretl_errmsg_set(_("No observations would be left!"));
+                free(mask);
+                return E_DATA;
+            }
+        }
         /* try for contiguous sample */
         if (mask_get_t1_t2(mask, dset, pt1, pt2)) {
             *pmask = mask;
@@ -1874,6 +1905,8 @@ make_restriction_mask (int mode, const char *s,
     return err;
 }
 
+/* Used when subsampling a panel down to a single individual */
+
 static void panel_time_to_time (DATASET *subset,
 				DATASET *dset)
 {
@@ -1886,9 +1919,24 @@ static void panel_time_to_time (DATASET *subset,
     simple_set_obs(subset, dset->panel_pd, tset.stobs, OPT_T);
 }
 
+/* Used when figuring revised panel_sd0 on sub-sampling */
+
+static double subset_panel_sd0 (DATASET *dset,
+				int tstart)
+{
+    DATASET tset = {0};
+
+    tset.structure = TIME_SERIES;
+    tset.pd = dset->panel_pd;
+    tset.sd0 = dset->panel_sd0;
+    ntolabel(tset.stobs, tstart, &tset);
+    return get_date_x(tset.pd, tset.stobs);
+}
+
 static void finalize_panel_subset (DATASET *subset,
 				   DATASET *dset,
-				   int npad)
+				   int npad,
+				   int tstart)
 {
     int pdp = subset->pd;
     int den = 10.0;
@@ -1900,6 +1948,12 @@ static void finalize_panel_subset (DATASET *subset,
     subset->sd0 = 1.0 + 1.0 / den;
     ntolabel(subset->stobs, 0, subset);
     ntolabel(subset->endobs, subset->n - 1, subset);
+
+    if (tstart > 0 && dset->panel_sd0 > 0) {
+	/* carry over panel time */
+	subset->panel_pd = dset->panel_pd;
+	subset->panel_sd0 = subset_panel_sd0(dset, tstart);
+    }
 
     if (dset->pangrps != NULL && npad == 0) {
 	/* carry over panel group names from full dataset */
@@ -1959,7 +2013,7 @@ restrict_sample_from_mask (char *mask, DATASET *dset, gretlopt opt)
     if (dataset_is_panel(dset)) {
 	/* are we able to reconstitute a panel? */
 	int nunits = count_panel_units(mask, dset);
-	int ok = 0, npad = 0;
+	int ok = 0, npad = 0, tstart = -1;
 
 	if (nunits > 1 && subset->n > nunits) {
 	    /* there's some possibility of doing so */
@@ -1972,13 +2026,13 @@ restrict_sample_from_mask (char *mask, DATASET *dset, gretlopt opt)
 		}
 		ok = 1;
 	    } else {
-		ok = mask_leaves_balanced_panel(mask, dset);
+		ok = mask_leaves_balanced_panel(mask, dset, &tstart);
 	    }
 	    if (ok) {
 		subset->structure = STACKED_TIME_SERIES;
 		subset->n += npad;
 		subset->pd = subset->n / nunits;
-		finalize_panel_subset(subset, dset, npad);
+		finalize_panel_subset(subset, dset, npad, tstart);
 	    }
 	} else if (nunits == 1 && subset->n == dset->pd) {
 	    /* time series for single panel unit */
@@ -2038,7 +2092,16 @@ restrict_sample_from_mask (char *mask, DATASET *dset, gretlopt opt)
 #endif
     } else {
 	err = backup_full_dataset(dset);
-	subset->submask = copy_subsample_mask(mask, &err);
+	if (!err) {
+	    subset->submask = copy_subsample_mask(mask, &err);
+	}
+	if (err) {
+	    /* don't switch pointers: leave @dset as it was */
+	    free_Z(subset);
+	    clear_datainfo(subset, CLEAR_SUBSAMPLE);
+	    free(subset);
+	    return err;
+	}
     }
 
     /* switch pointers */
@@ -2248,7 +2311,7 @@ static int handle_ts_perma_restrict (char *mask, DATASET *dset,
 }
 
 static int check_restrict_options (gretlopt opt, const char *param,
-				   int *replace)
+				   const int *list, int *replace)
 {
     /* We'll accept the redundant combination of the options --dummy
        (OPT_O) and --restrict (OPT_R), but other than that the options
@@ -2421,7 +2484,18 @@ static int real_restrict_sample (const char *param,
     n_orig = dset->n;
 
     /* general check on incoming options */
-    err = check_restrict_options(opt, param, &replace);
+    err = check_restrict_options(opt, param, list, &replace);
+
+    /* If an empty list (as opposed to NULL) is given in conjunction
+       with --no-missing or --no-all-missing that means the smpl
+       command is a no-op */
+    if ((opt & (OPT_M | OPT_A)) && list != NULL && list[0] == 0) {
+	if (gretl_messages_on()) {
+	    pputs(prn, _("No observations were dropped!"));
+	    pputc(prn, '\n');
+	}
+	return 0;
+    }
 
     /* take a closer look at the --permanent option */
     if (!err && (opt & OPT_T)) {
@@ -2506,9 +2580,11 @@ static int real_restrict_sample (const char *param,
         if (replace) {
             err = restore_full_sample(dset, state);
         }
-	err = make_restriction_mask(mode, param, list, dset, oldmask,
-				    replace, &mask, &new_t1, &new_t2,
-                                    prn);
+	if (!err) {
+	    err = make_restriction_mask(mode, param, list, dset, oldmask,
+					replace, &mask, &new_t1, &new_t2,
+					prn);
+	}
         if (new_t1 >= 0 && new_t2 >= 0) {
             contig = 1;
             goto contig_next;
@@ -2523,21 +2599,11 @@ static int real_restrict_sample (const char *param,
     if (err) {
 	/* clean up and get out */
 	free(mask);
+	free(oldrestr);
 	if (free_oldmask) {
 	    free(oldmask);
 	}
 	return err;
-    }
-
-    if (err && state != NULL && state->submask != NULL) {
-	/* Should we try to restore the status quo ante on error?
-	   Too tricky, I think -- best to cancel the 'catch' flag
-	   if it's present.
-	*/
-	if (state->cmd->flags & CMD_CATCH) {
-	    state->cmd->flags ^= CMD_CATCH;
-	    gretl_errmsg_append("Sorry, cannot 'catch' this error", err);
-	}
     }
 
  contig_next:
@@ -2727,7 +2793,7 @@ static int smpl_get_int (const char *s, DATASET *dset,
 	} else {
 	    x = generate_scalar(s, dset, err);
 	}
-	if (!na(x) && x < INT_MAX) {
+	if (!na(x) && x < INT_MAX && x > INT_MIN) {
 	    k = (int) x;
 	}
     }
@@ -2934,14 +3000,16 @@ int set_sample (const char *start,
 		gretlopt opt)
 {
     gretlopt opt_in = opt;
-    int new_t1 = dset->t1;
-    int new_t2 = dset->t2;
+    int new_t1, new_t2;
     int tmin = 0, tmax = 0;
     int nf, err = 0;
 
     if (dset == NULL) {
 	return E_NODATA;
     }
+
+    new_t1 = dset->t1;
+    new_t2 = dset->t2;
 
     /* --quiet (OPT_Q), --permanent (OPT_T) and --dates (OPT_D)
        are the only acceptable options here
@@ -3057,7 +3125,10 @@ static int panel_time_sample (const char *start, const char *stop,
 
     if (replace && dset == peerset && fullset != NULL) {
 	if (dataset_is_panel(fullset)) {
-	    restore_full_sample(dset, s);
+	    err = restore_full_sample(dset, s);
+	    if (err) {
+		return err;
+	    }
 	    T = dset->pd;
 	    pd = dset->panel_pd;
 	    opt &= ~OPT_P;
@@ -3240,9 +3311,9 @@ int set_panel_sample (const char *start,
 int count_missing_values (const DATASET *dset, gretlopt opt,
 			  PRN *prn, int *err)
 {
-    int missval = 0, missobs = 0, totvals = 0, oldmiss = 0;
+    int missval = 0, missobs = 0, totvals = 0;
     int T, t1, t2;
-    int *missvec;
+    int *missvec, *rowmiss;
     double missfrac;
     int i, t, tmiss;
 
@@ -3256,9 +3327,16 @@ int count_missing_values (const DATASET *dset, gretlopt opt,
 
     T = t2 - t1 + 1;
 
-    missvec = malloc(dset->v * sizeof missvec);
+    missvec = malloc(dset->v * sizeof *missvec);
 
     if (missvec == NULL) {
+	*err = E_ALLOC;
+	return 0;
+    }
+
+    rowmiss = calloc(T > 0 ? T : 1, sizeof *rowmiss);
+    if (rowmiss == NULL) {
+	free(missvec);
 	*err = E_ALLOC;
 	return 0;
     }
@@ -3267,24 +3345,28 @@ int count_missing_values (const DATASET *dset, gretlopt opt,
 	missvec[i] = 0;
     }
 
-    for (t=t1; t<=t2; t++) {
-	tmiss = 0;
-	for (i=1; i<dset->v; i++) {
-	    if (series_is_hidden(dset, i)) {
-		continue;
-	    }
-	    if (na(dset->Z[i][t])) {
-		if (missvec[i] == 0) {
-		    missvec[0] += 1;
-		}
-		missvec[i] += 1;
-		missval++;
-	    }
-	    totvals++;
+    /* go series-by-series, for contiguous memory access */
+    for (i=1; i<dset->v; i++) {
+	const double *x = dset->Z[i];
+
+	if (series_is_hidden(dset, i)) {
+	    continue;
 	}
+	for (t=t1; t<=t2; t++) {
+	    if (na(x[t])) {
+		rowmiss[t-t1] += 1;
+		missvec[i] += 1;
+	    }
+	}
+	if (missvec[i] > 0) {
+	    missvec[0] += 1;
+	    missval += missvec[i];
+	}
+	totvals += T;
+    }
 
-	tmiss = missval - oldmiss;
-
+    for (t=t1; t<=t2; t++) {
+	tmiss = rowmiss[t-t1];
 	if (tmiss) {
 	    missobs++;
 
@@ -3302,8 +3384,9 @@ int count_missing_values (const DATASET *dset, gretlopt opt,
 		}
 	    }
 	}
-	oldmiss = missval;
     }
+
+    free(rowmiss);
 
     missfrac = 100.0 * (double) missobs / T;
 

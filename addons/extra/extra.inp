@@ -2,17 +2,16 @@ include extra_matrix.inp
 include extra_string.inp
 include extra_withdata.inp
 
-
 function matrix WPtable (int n[4::12] "number of trials")
-/*
-   Upper and Lower Percentiles of the Wilcoxon Signed
-   Rank Statistic W
-   Returns a 3 x M matrix of critical values:
-   (M differs for each n.)
-   1st row: lower crit. vals, always ascending
-   2nd row: upper crit. vals, always descending
-   3rd row: corresponding P(X <= lower crit.val)
-   ( equal to P(X >= upper crit.val) )
+    /* -doc-
+       Upper and Lower Percentiles of the Wilcoxon Signed
+       Rank Statistic W
+       Returns a 3 x M matrix of critical values:
+       (M differs for each n.)
+       1st row: lower crit. vals, always ascending
+       2nd row: upper crit. vals, always descending
+       3rd row: corresponding P(X <= lower crit.val)
+       ( equal to P(X >= upper crit.val) )
     */
     if n == 4
         return {0, 1} | {10, 9} | {0.062, 0.125}
@@ -41,8 +40,10 @@ function matrix truncnorm (int n[1::] "Number of random variables",
                            scalar sigma[0::1] "Std. deviation",
                            scalar below "left truncation value",
                            scalar above "right truncation value")
-    /* Generates truncated normal random values. Set 'below' and/or 'above'
-    to NA to skip. Returns a column vector. */
+    /* -doc-
+       Generates truncated normal random values. Set 'below' and/or 'above'
+       to NA to skip. Returns a column vector.
+    */
 
     if !ok(m)
         funcerr "You must pass a valid (non-nan) value for the mean."
@@ -59,7 +60,7 @@ end function
 
 function matrix scores2x2 (matrix in,
                            bool verbose[0])
-    /*
+    /* -doc-
        Computes some standard score measures for a 2x2
        contingency table of the form:
        Observed
@@ -135,7 +136,8 @@ end function
 function matrix WSRcritical (int n[4::] "number of trials",
                              scalar prob[0:1:0.05] "two-sided prob mass",
                              bool forcenorm[0] "always use normal approx")
-    /* Tries to find the critical values (low/hi) where the
+    /* -doc-
+       Tries to find the critical values (low/hi) where the
        two-sided area to the outside is as close as possible
        to the given prob.
        (Note that "outside" means including the critical values
@@ -177,7 +179,8 @@ end function
 function scalar WSRpvalue (int n[4::] "number of trials",
                            scalar W[0::] "W test stat",
                            bool forcenorm[0] "always use normal approx")
-    /* We return P(X >= W), _not_ strict inequality!
+    /* -doc-
+       We return P(X >= W), _not_ strict inequality!
        (in contrast to an earlier version!)
        In the interior region not covered by the exact table, the true value is
        >= 12.5% according to WPtable, so typically based on such a p-value
@@ -237,14 +240,15 @@ function scalar WSRpvalue (int n[4::] "number of trials",
     endif
 end function
 
-
 function matrix onemode (matrix v "Vector of values")
-  /* Returns one mode (modal value) of the input data v. If that is multi-modal,
-  details of internal computer arithmetic can influence which of the modes
-  is actually found. Returns a 2-element column vector with the modal value
-  and its absolute frequency. Returns a 2-element column vector with the
-  modal value and its absolute frequency. If v is an empty matrix (comprises
-  only nan values) a 1x1 matrix with nan is returned. */
+    /* -doc-
+       Returns one mode (modal value) of the input data v. If that is multi-modal,
+       details of internal computer arithmetic can influence which of the modes
+       is actually found. Returns a 2-element column vector with the modal value
+       and its absolute frequency. Returns a 2-element column vector with the
+       modal value and its absolute frequency. If v is an empty matrix (comprises
+       only nan values) a 1x1 matrix with nan is returned. 
+    */
 
     matrix ret = mshape(NA, 1, 1)
     matrix v = vec(v)
@@ -255,7 +259,7 @@ function matrix onemode (matrix v "Vector of values")
         matrix E = ecdf(v)
         matrix howmuch = diff(0 | E[,2])[2:]    # make sure 1st is also diffed
         /* if multi-modal selection is not clear (finite precision digital
-        arithmetic) */
+           arithmetic) */
         matrix where = imaxc(howmuch)
 
         matrix ret = E[where, 1] | howmuch[where]
@@ -265,14 +269,13 @@ function matrix onemode (matrix v "Vector of values")
     return ret
 end function
 
-
 function matrix drawbootres(const matrix U,
                             bundle bparams[null] "options",
                             int bootcode[1:5:1] "bootstrap type code" \
                             {"resampling", "wildN", "wildR", "wildM", \
-							 "moving blocks"})
+                            "moving blocks"})
 
-    /*
+    /* -doc-
        Construct a new draw of residuals for bootstrapping, where U
        is a Txn matrix.
        U can be original residuals or can be some pre-processed input.
@@ -280,37 +283,37 @@ function matrix drawbootres(const matrix U,
        not done here to avoid doing it repeatedly.)
 
        The bootstrap type can be chosen with the "btypestr" string member of
-       the bparams bundle, or by the integer function argument "bootcode"; the 
+       the bparams bundle, or by the integer function argument "bootcode"; the
        bundle-based spec takes precedence.
        Currently supported options:
        code | bparams.btypestr string spec| explanation
-       
-       1    | any word starting with "re" | traditional residual resampling 
-            |                             |  (using gretl's resample())
+
+       1    | any word starting with "re" | traditional residual resampling
+       |                             |  (using gretl's resample())
        2    | "wildN" or "wild"           | wild bootstrap, normal distrib.
        3    | "wildR"                     | wild bootstrap, Rademacher distrib.
        4    | "wildM"                     | wild bootstrap, Mammen distrib.
-       5    | any word starting with "mov"| RBMBB Brüggemann, Jentsch, Trenkler 
-            |  or "MBB"                   |  (2016) 
+       5    | any word starting with "mov"| RBMBB Brüggemann, Jentsch, Trenkler
+       |  or "MBB"                   |  (2016)
 
        For the moving-blocks bootstrap (5) the block length can be set with the
        bundle scalar member bparams.movblocklen. Default is T/10 (truncated).
-       
+
        Other bootstrap types may be added in the future.
        (The U input could also be empty then, e.g. for a purely parametric-
-       distribution bootstrap.)        
+       distribution bootstrap.)
     */
-    
+
     ## process the boottype specification
     # (this could perhaps be done more professionally with bcheck()...)
-    
+
     if exists(bparams.btypestr)
         # The boottype spec is optional, because otherwise the int arg bootcode
         # is used automatically.
-         
+
         errorif(typeof(bparams.btypestr) != 4, \
-            "btypestr element must be string")
-            
+          "btypestr element must be string")
+
         string bt = tolower(bparams.btypestr)
         if bt[1:2] == "re"
             bootcode = 1
@@ -325,25 +328,25 @@ function matrix drawbootres(const matrix U,
         else
             printf "Unknown btypestr option, using bootcode %d.\n", bootcode
         endif
-    endif    
-        
-	# process extra input
-	bl = 0 	# signals default data-based choice
+    endif
+
+    # process extra input
+    bl = 0 	# signals default data-based choice
     if exists(bparams.moveblocklen) && bootcode == 5
         bl = round(bparams.moveblocklen)
-        errorif(bl < 1, "moving block length must be 1 or larger")     
-	endif
+        errorif(bl < 1, "moving block length must be 1 or larger")
+    endif
 
-	## standard
-    if bootcode == 1	
+    ## standard
+    if bootcode == 1
         return resample(U)
-	endif 
+    endif
 
-	T = rows(U)
+    T = rows(U)
 
-	## wild 
-    if bootcode <= 4	
-        
+    ## wild
+    if bootcode <= 4
+
         if bootcode == 2
             # Normal
             matrix w = mnormal(T)
@@ -359,33 +362,33 @@ function matrix drawbootres(const matrix U,
 
         return U .* w
 
-	## residual-based moving blocks
-	elif bootcode == 5
-	    errorif(T < 3, "drawbootres: moving blocks needs at least 3 obs")
-		if bl >= T
-        	print "Warning: block length too large, falling back to auto"
-			bl = 0
-		endif
-    	if bl == 0	# use default
-        	bl = xmax(2, floor(T/10)) 
-		endif       
-    
-		# necessary number of blocks
-    	s = ceil(T/bl)	 
-		# blocks starting points
-    	matrix c = mrandgen(i, 1, T-bl+1, 1, s)
-		# convert to indices of all needed obs	
-    	matrix ndx = vec(c .+ seq(0, bl-1)') 
+        ## residual-based moving blocks
+    elif bootcode == 5
+        errorif(T < 3, "drawbootres: moving blocks needs at least 3 obs")
+        if bl >= T
+            print "Warning: block length too large, falling back to auto"
+            bl = 0
+        endif
+        if bl == 0	# use default
+            bl = xmax(2, floor(T/10))
+        endif
 
-    	## recentring
-    	matrix m = mshape(NA, bl, cols(U))
-		# calculate respective averages (bl different ones)
-    	loop i = 1..bl 
-        	m[i,] = meanc(U[i: T-bl+i,])
-    	endloop
+        # necessary number of blocks
+        s = ceil(T/bl)
+        # blocks starting points
+        matrix c = mrandgen(i, 1, T-bl+1, 1, s)
+        # convert to indices of all needed obs
+        matrix ndx = vec(c .+ seq(0, bl-1)')
 
-    	ndx = ndx[1:T]	# cut off "overhanging tail"
-    	return U[ndx,] - (ones(s) ** m)[1:T, ]
+        ## recentring
+        matrix m = mshape(NA, bl, cols(U))
+        # calculate respective averages (bl different ones)
+        loop i = 1..bl
+            m[i,] = meanc(U[i: T-bl+i,])
+        endloop
+
+        ndx = ndx[1:T]	# cut off "overhanging tail"
+        return U[ndx,] - (ones(s) ** m)[1:T, ]
 
     else
         funcerr "Shouldn't happen"
@@ -394,7 +397,8 @@ function matrix drawbootres(const matrix U,
 end function
 
 function bundle get_settings (const string key[null])
-    /* Function to get a bundle containing libset settings
+    /* -doc-
+       Function to get a bundle containing libset settings
        (either all of them or one specific one). Added 2024-03-07.
        Correct handling of floating point values depends on git
        master as of 2024-03-06.
@@ -432,4 +436,36 @@ function bundle get_settings (const string key[null])
         endif
     endif
     return ret
+end function
+
+function void progressbar (const scalar iter,
+                           const scalar total,
+                           const string msg[null],
+                           const scalar width[40])
+    /* -doc-
+       Displays a progress bar of the kind
+
+       Message [ ██████████████████████████                            ] 50.00%
+    */
+
+    scalar perc = iter/total
+    scalar blk = width * perc
+    if exists(msg)
+        out = msg ~ " [ "
+    else
+        out = " [ "
+    endif
+
+    fblocks = floor(blk)
+    gblocks = ceil(blk) - fblocks
+    wblocks = width - fblocks - gblocks
+    out ~= "█" * fblocks
+    out ~= "▒" * gblocks
+    out ~= " " * wblocks
+    printf "%s ] %5.2f%%\r", out, perc * 100
+    flush
+
+    if iter == total
+        printf "\n"
+    endif
 end function

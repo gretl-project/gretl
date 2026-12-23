@@ -8380,6 +8380,80 @@
       </description>
     </function>
 
+    <function name="listinfo" section="data-utils" output="matrix">
+      <fnargs>
+	<fnarg type="list">L</fnarg>
+	<fnarg type="bool" optional="true">compact</fnarg>
+      </fnargs>
+      <description>
+	<para>
+	  Returns a matrix which encodes information about certain
+	  characteristics of, and relationships between, the series in
+	  <argname>L</argname>. It is intended for use with a list
+	  of regressors when calculating marginal effects, though it may
+	  find other uses.  The returned matrix has rows equal to the
+	  number of series and at least 5 columns. Its default content
+	  is as follows. (All elements of the matrix are zero unless
+	  otherwise stated.)
+	</para>
+	<ilist>
+	  <li>
+	    <para>
+	      Column 1: Holds 1 if the series is <quote>primary</quote>
+	      (neither the square of another series in the list, nor the
+	      interaction of two series in the list).
+	    </para>
+	  </li>
+	  <li>
+	    <para>
+	      Column 2: Holds 1 if the series is a 0/1 dummy.
+	    </para>
+	  </li>
+	  <li>
+	    <para>
+	      Column 3: If the series is primary and its square is also
+	      present in the list, holds the list position of the
+	      square; or if the series itself is a squared term, holds
+	      the list position of the series of which it is the
+	      square.
+	    </para>
+	  </li>
+	  <li>
+	    <para>
+	      Columns 4 and 5: If the series features in an interaction
+	      term, column 4 holds the list position of its
+	      <quote>partner</quote> and column 5 the list position of
+	      the interaction term. If the series features in more than
+	      one interaction term, subsequent interaction information
+	      goes into column 6 and 7 or higher (these being added as
+	      required).  If the series itself is an interaction term,
+	      columns 4 and 5 get the list positions of the two source
+	      series.
+	    </para>
+	  </li>
+	</ilist>
+
+	<subhead>Compact form</subhead>
+
+	<para>
+	  If the optional second argument is non-zero, the same
+	  information is encoded in a somewhat more compact form. Only
+	  rows pertaining to primary series are retained, and the
+	  integer in the first column of row <math>i</math> gives the
+	  position in the list of the <math>i</math><sup>th</sup>
+	  primary term.
+	</para>
+
+	<subhead>Limitations</subhead>
+
+	<para>
+	  Note that in its present form <lit>listinfo</lit> recognizes
+	  no powers other than squares, and no interaction terms other
+	  than those between pairs of series.
+	</para>
+      </description>
+    </function>
+
     <function name="ljungbox" section="stats" output="scalar">
       <fnargs>
 	<fnarg type="series">y</fnarg>
@@ -11243,7 +11317,7 @@
 	  matrix, where <math>n = m!</math> is the number of
 	  permutations of <math>m</math> items and each column holds
 	  a distinct permutation. The underlying function is recursive
-	  and <math>m</math> must not exceed 8. For example, the call
+	  and <math>m</math> must not exceed 10. For example, the call
 	</para>
 	<code>
 	  permute({1,10,100})

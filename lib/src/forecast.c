@@ -457,6 +457,24 @@ static int detect_lag (int vy, int vx, int t1, int t2,
     return ret;
 }
 
+static int series_is_y_lag (int vx, int vy, const DATASET *dset)
+{
+    int lag = 0;
+
+    if (series_get_transform(dset, vx) == LAGS) {
+	if (series_get_parent_id(dset, vx) == vy) {
+	    lag = series_get_lag(dset, vx);
+	}
+    } else if (vx > 0) {
+	int pmax = dset->pd < 4 ? 4 : dset->pd;
+
+	lag = detect_lag(vy, vx, dset->t1, dset->t2,
+			 pmax, dset);
+    }
+
+    return lag;
+}
+
 /* Makes a list to keep track of any "independent variables" that are
    actually lags of the dependent variable.  This list has as many
    elements as the model has independent variables, and in each place we
@@ -469,40 +487,28 @@ static int detect_lag (int vy, int vx, int t1, int t2,
 static int *process_lagged_depvar (MODEL *pmod, const DATASET *dset)
 {
     int *dvlags = NULL;
-    int nl = 0;
 
     if (pmod->xlist != NULL) {
         dvlags = malloc(pmod->xlist[0] * sizeof *dvlags);
     }
 
     if (dvlags != NULL) {
-        int yv = gretl_model_get_depvar(pmod);
-	int i, vi, lag;
+        int vy = gretl_model_get_depvar(pmod);
+	int i, lag;
+	int nl = 0;
 
 	for (i=1; i<=pmod->xlist[0]; i++) {
-            lag = 0;
-            vi = pmod->xlist[i];
-            if (series_get_transform(dset, vi) == LAGS) {
-                if (series_get_parent_id(dset, vi) == yv) {
-                    lag = series_get_lag(dset, vi);
-                }
-            } else if (vi > 0) {
-                int pmax = dset->pd < 4 ? 4 : dset->pd;
-
-                lag = detect_lag(yv, vi, dset->t1, dset->t2,
-                                 pmax, dset);
-            }
+	    lag = series_is_y_lag(pmod->xlist[i], vy, dset);
             dvlags[i-1] = lag;
             if (lag > 0) {
                 nl++;
             }
         }
-    }
-
-    if (nl == 0) {
-        /* didn't find any */
-        free(dvlags);
-        dvlags = NULL;
+	if (nl == 0) {
+	    /* didn't find any lags */
+	    free(dvlags);
+	    dvlags = NULL;
+	}
     }
 
     return dvlags;
@@ -3290,9 +3296,17 @@ static int fcast_get_limit (const char *s, DATASET *dset)
 	x = generate_scalar(s, dset, &err);
     }
 
-    if (x < 1 || x > dset->n) {
+    if (err || na(x) || x != floor(x)) {
 	gretl_error_clear();
-	gretl_errmsg_set(_("Observation number out of bounds"));
+	gretl_errmsg_sprintf("'%s': %s", s, _("invalid observation index"));
+	err = 1;
+    } else if (x < 1 || x > dset->n) {
+	gretl_error_clear();
+	gretl_errmsg_sprintf("%s: %s", s, _("Observation number out of bounds"));
+	err = 1;
+    }
+
+    if (err) {
 	t = -1;
     } else {
 	t = x - 1;
@@ -3485,13 +3499,16 @@ static int parse_forecast_string (const char *s,
 	t1 = dateton(t1str, dset);
 	if (t1 < 0) {
 	    t1 = fcast_get_limit(t1str, dset);
+	    if (t1 < 0) {
+		return E_INVARG;
+	    }
 	}
 	t2 = dateton(t2str, dset);
 	if (t2 < 0) {
 	    t2 = fcast_get_limit(t2str, dset);
 	}
-	if (t1 < 0 || t2 < 0 || t2 < t1) {
-	    err = E_DATA;
+	if (t2 < t1) {
+	    err = E_INVARG;
 	}
     } else if (opt & OPT_O) {
 	/* out of sample, if possible */
@@ -4703,36 +4720,17 @@ void forecast_options_for_model (MODEL *pmod, const DATASET *dset,
     }
 }
 
-static int ols_y_lag (int v, int parent_id, const DATASET *dset)
-{
-    int lag = 0;
-
-    if (series_get_transform(dset, v) == LAGS) {
-	int pv = series_get_parent_id(dset, v);
-
-	if (pv == parent_id) {
-	    lag = series_get_lag(dset, v);
-	}
-    } else {
-        int pmax = dset->pd < 4 ? 4 : dset->pd;
-
-        lag = detect_lag(parent_id, v, dset->t1, dset->t2,
-                         pmax, dset);
-    }
-
-    return lag;
-}
-
 #define KSTEP_DEBUG 0
 
 /* initialize for recursive k-step-ahead forecast */
 
 static int k_step_init (MODEL *pmod, const DATASET *dset,
-			int k, double **py, int **pllist)
+			int k, gretl_matrix **py,
+			int **pllist)
 {
     int *llist = NULL;
     int vy = pmod->list[1];
-    int i, p;
+    int i, vi, p;
     int nl = 0;
     int err = 0;
 
@@ -4742,30 +4740,26 @@ static int k_step_init (MODEL *pmod, const DATASET *dset,
     }
 
     for (i=2; i<=pmod->list[0]; i++) {
-        if (pmod->list[i] > 0) {
-            p = ols_y_lag(pmod->list[i], vy, dset);
-            if (p > 0) {
-                /* vi is lagged dependent variable */
-                llist[i-1] = p;
-                nl++;
-            }
+	vi = pmod->list[i];
+        if (vi > 0) {
+	    p = series_is_y_lag(vi, vy, dset);
+	    if (p > 0) {
+		/* vi is lagged dependent variable */
+		llist[i-1] = p;
+		nl++;
+	    }
         }
     }
 
 #if KSTEP_DEBUG
-    fprintf(stderr, "k_step_init: found %d y-lag terms\n", nl);
+    fprintf(stderr, "k_step_init: found %d y-lag term(s)\n", nl);
 #endif
 
     if (nl > 0) {
-        double *y = malloc(dset->n * sizeof *y);
-
-        if (y == NULL) {
+	*py = gretl_vector_from_series(dset->Z[vy], 0, dset->n-1);
+        if (*py == NULL) {
             err = E_ALLOC;
         } else {
-            for (i=0; i<dset->n; i++) {
-                y[i] = dset->Z[vy][i];
-            }
-            *py = y;
             *pllist = llist;
             llist = NULL;
         }
@@ -4791,14 +4785,346 @@ static int recursive_fcast_adjust_obs (MODEL *pmod, int *t1, int t2, int k)
 	err = E_OBS;
     }
 
-#if KSTEP_DEBUG
-    fprintf(stderr, "k-step: set t1 = %d\n", *t1);
-#endif
+    return err;
+}
+
+/* Recursive OLS via Givens updating of the QR factorization.
+
+   We maintain the k x (k+1) matrix W = [R | g], where X = QR and
+   g = Q'y for the current estimation sample. The OLS coefficients
+   solve R b = g. When an observation (x', y) is added, the extended
+   row w = (x', y) is rotated into W by k Givens rotations, at cost
+   O(k^2), which replaces a full re-estimation at cost O(n k^2).
+
+   Based on a hansl prototype written by Claude, 2026-12-06.
+*/
+
+typedef struct rols_info_ {
+    int k;               /* number of regressors */
+    gretl_matrix *W;     /* k x (k+1): R in first k columns, g in last */
+    gretl_matrix *b;     /* k x 1: current coefficient vector */
+    double *w;           /* workspace: new row (x', y), length k+1 */
+    double *z;           /* workspace of length k, for std. errors */
+    double ssr;          /* sum of squared residuals, current sample */
+    int n;               /* number of observations, current sample */
+} rols_info;
+
+static void rols_info_destroy (rols_info *ri)
+{
+    if (ri != NULL) {
+	gretl_matrix_free(ri->W);
+	gretl_matrix_free(ri->b);
+	free(ri->w);
+	free(ri->z);
+	free(ri);
+    }
+}
+
+static rols_info *rols_info_new (int k)
+{
+    rols_info *ri = calloc(1, sizeof *ri);
+
+    if (ri != NULL) {
+	ri->k = k;
+	ri->W = gretl_matrix_alloc(k, k+1);
+	ri->b = gretl_matrix_alloc(k, 1);
+	ri->w = malloc((k+1) * sizeof *ri->w);
+	ri->z = malloc(k * sizeof *ri->z);
+	if (ri->W == NULL || ri->b == NULL ||
+	    ri->w == NULL || ri->z == NULL) {
+	    rols_info_destroy(ri);
+	    ri = NULL;
+	}
+    }
+
+    return ri;
+}
+
+/* Fill @w with the row (x', y) for observation @t of the model
+   whose regression list is @list. Returns 1 if all values are
+   non-missing, otherwise 0. Such a row corresponds to what lsq()
+   would include in the estimation sample.
+*/
+
+static int rols_get_row (const int *list, const DATASET *dset,
+			 int t, double *w)
+{
+    int k = list[0] - 1;
+    int i, vi;
+
+    w[k] = dset->Z[list[1]][t];
+    if (na(w[k])) {
+	return 0;
+    }
+
+    for (i=0; i<k; i++) {
+	vi = list[i+2];
+	w[i] = (vi == 0)? 1.0 : dset->Z[vi][t];
+	if (na(w[i])) {
+	    return 0;
+	}
+    }
+
+    return 1;
+}
+
+/* Solve R b = g by back-substitution, where R is the upper
+   triangle of the first k columns of W and g is its last column.
+*/
+
+static int rols_solve (rols_info *ri)
+{
+    int k = ri->k;
+    double bi;
+    int i, j;
+
+    for (i=k-1; i>=0; i--) {
+	bi = gretl_matrix_get(ri->W, i, k);
+	for (j=i+1; j<k; j++) {
+	    bi -= gretl_matrix_get(ri->W, i, j) * ri->b->val[j];
+	}
+	if (gretl_matrix_get(ri->W, i, i) == 0.0) {
+	    return E_SINGULAR;
+	}
+	ri->b->val[i] = bi / gretl_matrix_get(ri->W, i, i);
+    }
+
+    return 0;
+}
+
+/* Rotate the row @ri->w into W, zeroing its first k elements.
+   Entries of W below the diagonal, and entries of w to the left
+   of the current column, are zero, so each rotation need only
+   touch columns j to k.
+*/
+
+static void rols_givens_add (rols_info *ri)
+{
+    double *w = ri->w;
+    int k = ri->k;
+    double a, b, r, c, s, vj, vw;
+    int i, j;
+
+    for (j=0; j<k; j++) {
+	b = w[j];
+	if (b != 0.0) {
+	    a = gretl_matrix_get(ri->W, j, j);
+	    r = hypot(a, b);
+	    c = a / r;
+	    s = b / r;
+	    for (i=j; i<=k; i++) {
+		vj = gretl_matrix_get(ri->W, j, i);
+		vw = w[i];
+		gretl_matrix_set(ri->W, j, i, c*vj + s*vw);
+		w[i] = -s*vj + c*vw;
+	    }
+	}
+    }
+
+    /* w[k] now holds the recursive residual, up to sign */
+    ri->ssr += w[k] * w[k];
+    ri->n += 1;
+}
+
+/* Variance-related pieces for a forecast based on the current
+   coefficients: given @g, the gradient (length k) of the forecast
+   with respect to the coefficients, return g' Var(b) g, where
+   Var(b) = s2 * (R'R)^{-1}. We have g'(R'R)^{-1}g = z'z with
+   R'z = g, which we get by forward substitution. Also writes
+   s2 = SSR/(n-k) into @ps2.
+*/
+
+static double rols_param_var (rols_info *ri, const double *g,
+			      double *ps2)
+{
+    int k = ri->k;
+    double zi, zz = 0;
+    int i, j;
+
+    if (ri->n <= k) {
+	*ps2 = NADBL;
+	return NADBL;
+    }
+
+    *ps2 = ri->ssr / (ri->n - k);
+
+    for (i=0; i<k; i++) {
+	zi = g[i];
+	for (j=0; j<i; j++) {
+	    zi -= gretl_matrix_get(ri->W, j, i) * ri->z[j];
+	}
+	ri->z[i] = zi / gretl_matrix_get(ri->W, i, i);
+	zz += ri->z[i] * ri->z[i];
+    }
+
+    return *ps2 * zz;
+}
+
+/* Initial estimation on observations @t1 to @t2, skipping rows
+   with missing values: QR-decompose X, then set W = [R | Q'y]
+   and compute the coefficients. Returns E_DF if there are too
+   few valid observations.
+*/
+
+static int rols_init (rols_info *ri, const int *list,
+		      const DATASET *dset, int t1, int t2)
+{
+    gretl_matrix *Q = NULL;
+    gretl_matrix *R = NULL;
+    gretl_matrix *y0 = NULL;
+    int k = ri->k;
+    int n0 = 0;
+    int i, j, t;
+    int err = 0;
+
+    /* count the usable observations */
+    for (t=t1; t<=t2; t++) {
+	n0 += rols_get_row(list, dset, t, ri->w);
+    }
+    if (n0 < k) {
+	return E_DF;
+    }
+
+    Q  = gretl_matrix_alloc(n0, k);
+    R  = gretl_matrix_alloc(k, k);
+    y0 = gretl_matrix_alloc(n0, 1);
+    if (Q == NULL || R == NULL || y0 == NULL) {
+	err = E_ALLOC;
+	goto bailout;
+    }
+
+    i = 0;
+    for (t=t1; t<=t2; t++) {
+	if (rols_get_row(list, dset, t, ri->w)) {
+	    for (j=0; j<k; j++) {
+		gretl_matrix_set(Q, i, j, ri->w[j]);
+	    }
+	    y0->val[i++] = ri->w[k];
+	}
+    }
+
+    err = gretl_matrix_QR_decomp(Q, R);
+
+    if (!err) {
+	/* g = Q'y, written into the last column of W */
+	gretl_matrix g = {0};
+
+	g.rows = k;
+	g.cols = 1;
+	g.val = ri->W->val + k*k;
+	err = gretl_matrix_multiply_mod(Q, GRETL_MOD_TRANSPOSE,
+					y0, GRETL_MOD_NONE,
+					&g, GRETL_MOD_NONE);
+    }
+
+    if (!err) {
+	/* copy the upper triangle of R into W */
+	for (j=0; j<k; j++) {
+	    for (i=0; i<=j; i++) {
+		gretl_matrix_set(ri->W, i, j, gretl_matrix_get(R, i, j));
+	    }
+	    for (i=j+1; i<k; i++) {
+		gretl_matrix_set(ri->W, i, j, 0.0);
+	    }
+	}
+	err = rols_solve(ri);
+    }
+
+    if (!err) {
+	/* SSR = |y - Q g|^2, the squared length of the part of y
+	   that is orthogonal to the column space of X
+	*/
+	double e;
+
+	ri->n = n0;
+	ri->ssr = 0;
+	for (i=0; i<n0; i++) {
+	    e = y0->val[i];
+	    for (j=0; j<k; j++) {
+		e -= gretl_matrix_get(Q, i, j) * gretl_matrix_get(ri->W, j, k);
+	    }
+	    ri->ssr += e * e;
+	}
+    }
+
+ bailout:
+
+    gretl_matrix_free(Q);
+    gretl_matrix_free(R);
+    gretl_matrix_free(y0);
 
     return err;
 }
 
-/* recursive k-step ahead forecasts, for models estimated via OLS */
+/* Standard error of the k-step forecast, via the delta method.
+
+   On entry the rows of @G (k x nc) hold the regressor vectors used
+   at steps 1 to k, with intermediate forecasts substituted for any
+   lagged y values. The forecast at step j is f_j = x_j'b, where
+   x_j depends on b through the intermediate forecasts f_{j-p} for
+   each y-lag term of order p < j. Hence the gradient wrt b is
+
+     g_j = x_j + sum_{i: p_i < j} b_i g_{j-p_i}
+
+   which we compute in place, overwriting @G. Likewise the effect of
+   a shock at step j-m on step j is psi_m, with psi_0 = 1 and
+   psi_m = sum_{i: p_i <= m} b_i psi_{m-p_i}. The forecast variance is
+
+     s2 * sum_{m<k} psi_m^2  +  g_k' Var(b) g_k
+
+   (future shocks vs estimation error). With no y-lags this reduces
+   to the usual s2 + x'Var(b)x, as for a 1-step forecast.
+
+   @llist[i+1] is the lag order of y for coefficient i, or 0.
+*/
+
+static double rols_k_step_sderr (rols_info *ri, double *G,
+				 double *psi, const int *llist,
+				 int k)
+{
+    int nc = ri->k;
+    double s2, pv, ev = 1.0;
+    int i, j, m, p;
+
+    if (llist != NULL) {
+	for (j=2; j<=k; j++) {
+	    double *gj = G + (j-1) * nc;
+
+	    for (i=0; i<nc; i++) {
+		p = llist[i+1];
+		if (p > 0 && p < j) {
+		    double bi = ri->b->val[i];
+		    const double *gp = G + (j-p-1) * nc;
+		    int h;
+
+		    for (h=0; h<nc; h++) {
+			gj[h] += bi * gp[h];
+		    }
+		}
+	    }
+	}
+	psi[0] = 1.0;
+	for (m=1; m<k; m++) {
+	    psi[m] = 0.0;
+	    for (i=0; i<nc; i++) {
+		p = llist[i+1];
+		if (p > 0 && p <= m) {
+		    psi[m] += ri->b->val[i] * psi[m-p];
+		}
+	    }
+	    ev += psi[m] * psi[m];
+	}
+    }
+
+    pv = rols_param_var(ri, G + (k-1) * nc, &s2);
+    if (na(pv)) {
+	return NADBL;
+    }
+
+    return sqrt(s2 * ev + pv);
+}
+
+/* recursive k-step ahead forecasts for models estimated via OLS */
 
 FITRESID *
 recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
@@ -4806,14 +5132,19 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 			    int pre_n, int *err)
 {
     FITRESID *fr;
-    int orig_t1 = dset->t1;
-    int orig_t2 = dset->t2;
-    double *y = NULL;
+    gretl_matrix *y = NULL;
+    rols_info *ri = NULL;
     int *llist = NULL;
+    double *G = NULL;     /* k x nc: regressor rows, then gradients */
+    double *psi = NULL;   /* error-propagation weights */
     double xit, yf = NADBL;
-    MODEL mod;
-    int j, p, vi, nf;
+    int j, p, vi, nf, nc = 0;
     int i, s, t;
+    int tend, miss;
+#if KSTEP_DEBUG
+    char obs1[OBSLEN];
+    char obs2[OBSLEN];
+#endif
 
     if (pmod->ci != OLS) {
 	*err = E_OLSONLY;
@@ -4842,7 +5173,7 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
 
     fr = fit_resid_new_for_model(pmod, dset, t1, t2, pre_n, OPT_NONE, err);
     if (*err) {
-	free(y);
+	gretl_matrix_free(y);
 	free(llist);
 	return NULL;
     }
@@ -4850,71 +5181,114 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     fr->method = FC_KSTEP;
     fr->k = k;
 
-    /* sample range for initial estimation */
-    dset->t1 = pmod->t1;
-    dset->t2 = t1 - k; /* start of fcast range minus k */
+    /* storage for forecast standard errors */
+    *err = fit_resid_add_sderr(fr);
+    if (*err) {
+	free_fit_resid(fr);
+	gretl_matrix_free(y);
+	free(llist);
+	return NULL;
+    }
+
+    /* last observation of the initial estimation sample:
+       start of fcast range minus k */
+    tend = t1 - k;
 
     /* number of forecasts */
     nf = t2 - t1 + 1;
 
 #if KSTEP_DEBUG
+    ntolabel(obs1, pmod->smpl.t1, dset);
+    ntolabel(obs2, tend, dset);
     fprintf(stderr, "recursive fcast:\n"
-            "  initial sample range: %d to %d\n"
-            "  forecast range: %d to %d\n"
-            "  steps-ahead %d, number of forecasts %d\n",
-            dset->t1, dset->t2, t1, t2, k, nf);
+            "  initial estimation sample: %s to %s\n", obs1, obs2);
+    ntolabel(obs1, t1, dset);
+    ntolabel(obs2, t2, dset);
+    fprintf(stderr, "  forecast range: %s to %s\n", obs1, obs2);
+    fprintf(stderr, "  steps-ahead %d, number of forecasts %d\n", k, nf);
 #endif
 
+    /* record actual y */
     for (t=0; t<dset->n; t++) {
 	fr->actual[t] = dset->Z[pmod->list[1]][t];
     }
 
-    /* estimate over successive sample ranges */
-    for (s=0; s<nf; s++) {
-	mod = lsq(pmod->list, dset, OLS, OPT_A | OPT_Z);
-	if (mod.errcode) {
-	    *err = mod.errcode;
-	    clear_model(&mod);
-	    break;
+    /* initial estimation */
+    ri = rols_info_new(pmod->list[0] - 1);
+    if (ri == NULL) {
+	*err = E_ALLOC;
+    } else {
+	nc = ri->k;
+	G = malloc(k * nc * sizeof *G);
+	psi = malloc(k * sizeof *psi);
+	if (G == NULL || psi == NULL) {
+	    *err = E_ALLOC;
+	} else {
+	    *err = rols_init(ri, pmod->list, dset, pmod->smpl.t1, tend);
 	}
-	/* the first obs following the estimation sample */
-	t = dset->t2 + 1;
-        /* iterate over steps */
-	for (j=0; j<k; j++) {
+    }
+
+    /* forecast from successive estimation samples */
+    for (s=0; s<nf && !*err; s++) {
+        /* the first obs following the current estimation sample */
+	t = tend + s + 1;
+        /* iterate over the k steps */
+	miss = 0;
+	for (j=1; j<=k; j++) {
+	    double *xj = G + (j-1) * nc;
+
 	    yf = 0.0;
-	    for (i=0; i<mod.ncoeff; i++) {
-		vi = mod.list[i+2];
-		p = (llist != NULL)? llist[i+1] : 0;
-		if (p > 0 && p <= j) {
-		    xit = y[t-p];
+	    for (i=0; i<nc; i++) {
+		vi = pmod->list[i+2];
+		if (vi == 0) {
+		    xit = 1.0;
 		} else {
-		    xit = dset->Z[vi][t];
+		    p = llist != NULL ? llist[i+1] : 0;
+		    if (p > 0 && p < j) {
+			/* lagged y: use an intermediate forecast */
+			xit = y->val[t-p];
+		    } else {
+			/* otherwise use actual regressor value */
+			xit = dset->Z[vi][t];
+		    }
 		}
 		if (na(xit)) {
 		    yf = NADBL;
+		    miss = 1;
 		    break;
 		} else {
-		    yf += mod.coeff[i] * xit;
+		    xj[i] = xit;
+		    yf += ri->b->val[i] * xit;
 		}
 	    }
-	    if (j < k - 1) {
+	    if (j < k) {
 		if (y != NULL) {
-		    y[t] = yf;
+		    /* store intermediate forecast */
+		    y->val[t] = yf;
 		}
-		/* advance to the next forecast period */
+		/* advance to the next period */
 		t++;
 	    }
 	}
+	/* record the completed forecast value */
 	fr->fitted[t] = yf;
 	if (!na(fr->actual[t]) && !na(fr->fitted[t])) {
 	    fr->resid[t] = fr->actual[t] - fr->fitted[t];
 	}
-	clear_model(&mod);
-	dset->t2 += 1;
+	if (!miss) {
+	    fr->sderr[t] = rols_k_step_sderr(ri, G, psi, llist, k);
+	}
+	if (s < nf - 1) {
+	    /* append an observation to the estimation sample, if
+	       it's complete, and update the coefficients
+	    */
+	    t = tend + s + 1;
+	    if (rols_get_row(pmod->list, dset, t, ri->w)) {
+		rols_givens_add(ri);
+		*err = rols_solve(ri);
+	    }
+	}
     }
-
-    dset->t1 = orig_t1;
-    dset->t2 = orig_t2;
 
     if (*err) {
 	free_fit_resid(fr);
@@ -4922,10 +5296,17 @@ recursive_OLS_k_step_fcast (MODEL *pmod, DATASET *dset,
     } else {
 	fit_resid_set_dec_places(fr);
 	strcpy(fr->depvar, dset->varname[pmod->list[1]]);
+	/* degrees of freedom for confidence intervals: that of the
+	   last estimation sample used (it varies only slightly)
+	*/
+	fr->df = ri->n - ri->k;
     }
 
-    free(y);
+    rols_info_destroy(ri);
+    gretl_matrix_free(y);
     free(llist);
+    free(G);
+    free(psi);
 
     return fr;
 }

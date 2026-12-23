@@ -205,7 +205,7 @@ void clear_datainfo (DATASET *dset, int code)
 	dset->n_varinfo = 0;
 	dset->structure = 0;
 	dset->pd = 1;
-        dset->panel_pd = 0;
+        dset->panel_pd = 1;
         dset->panel_sd0 = 0;
     }
 }
@@ -525,7 +525,7 @@ void datainfo_init (DATASET *dset)
     dset->padmask = NULL;
     dset->mapfile = NULL;
     dset->pangrps = NULL;
-    dset->panel_pd = 0;
+    dset->panel_pd = 1;
     dset->panel_sd0 = 0;
 
     dset->auxiliary = 0;
@@ -6217,6 +6217,19 @@ series_table *get_panel_group_table (const DATASET *dset,
     return st;
 }
 
+static int panel_groups_series_id (const DATASET *dset)
+{
+    int i;
+
+    for (i=0; i<dset->v; i++) {
+	if (!strcmp(dset->varname[i], dset->pangrps)) {
+	    return i;
+	}
+    }
+
+    return -1;
+}
+
 /* For a panel dataset, when a group-names series is in place, returns
    an array holding the unique names applicable in the current sample
    range.
@@ -6233,7 +6246,7 @@ void *get_panel_group_names (const DATASET *dset, int *err)
 	gretl_errmsg_set(_("Group names have not been set"));
 	*err = E_DATA;
     } else {
-	int v = current_series_index(dset, dset->pangrps);
+	int v = panel_groups_series_id(dset);
 
 	if (v < 0) {
 	    *err = E_UNKVAR;
@@ -6615,22 +6628,27 @@ static int get_square_parent_name (const char *s, char *targ,
 
     *targ = '\0';
 
-    if (*s == '=' && (p = strstr(s, "squared")) != NULL) {
+    if (*s == '=' && (p = strstr(s, " squared")) != NULL) {
 	/* "= PARENT squared" */
 	s++;
 	s += strspn(s, " ");
 	n1 = gretl_namechar_spn(s);
-	n2 = p - s - 1;
+	n2 = p - s;
 	if (n1 > 0 && n1 < VNAMELEN && n2 == n1) {
 	    strncat(targ, s, n1);
 	    ret = 1;
 	}
     } else if (strchr(s, '^') != NULL) {
-	/* "PARENT^2" */
+	/* "PARENT^2" (possibly with embedded spaces) */
 	n1 = gretl_namechar_spn(s);
 	if (n1 > 0 && n1 < VNAMELEN) {
 	    p = s + n1;
-	    if (!strcmp(p, "^2")) {
+	    p += strspn(p, " ");
+	    if (*p == '^') {
+		p++;
+		p += strspn(p, " ");
+	    }
+	    if (!strcmp(p, "2")) {
 		strncat(targ, s, n1);
 		ret = 1;
 	    }
@@ -6653,6 +6671,25 @@ static int get_square_parent_name (const char *s, char *targ,
     return ret;
 }
 
+/* Equality up to a few ulps: x^2 as computed via pow() need not be
+   bit-identical to x*x, so an exact comparison can miss genuine squares.
+*/
+
+#define LINFO_RELTOL (8 * DBL_EPSILON)
+
+static int linfo_close (double x, double y)
+{
+    if (x == y) {
+	return 1;
+    } else if (na(x) || na(y)) {
+	return 0;
+    } else {
+	double ax = fabs(x), ay = fabs(y);
+
+	return fabs(x - y) <= LINFO_RELTOL * (ax > ay ? ax : ay);
+    }
+}
+
 /* Given either (a) two series identified by ID numbers i, j where the
    second is supposed to be the square of the first, or (b) three series
    i, j, k where the third is supposed to be the product of the first
@@ -6671,12 +6708,13 @@ static int validate_relationship (int i, int j, int k,
 	xj = dset->Z[j][t];
 	if (k > 0) {
 	    /* interaction test: xk = xi*xj */
-	    if (!na(xi) && !na(xj) && dset->Z[k][t] != xi*xj) {
+	    if (!na(xi) && !na(xj) &&
+		!linfo_close(dset->Z[k][t], xi*xj)) {
 		return 0;
 	    }
 	} else {
 	    /* square test: xj = xi*xi */
-	    if (!na(xi) && xj != xi*xi) {
+	    if (!na(xi) && !linfo_close(xj, xi*xi)) {
 		return 0;
 	    }
 	}
@@ -6707,12 +6745,18 @@ static int resize_listinfo_matrix (gretl_matrix *m)
     return err;
 }
 
-static int get_iact_column (gretl_matrix *m, int i, int *err)
+/* Find a pair of adjacent columns (starting at column 3, 0-based) that
+   is free in both rows @r1 and @r2 (0-based; the rows of the two
+   "parents" of an interaction term), expanding the matrix if need be.
+*/
+
+static int get_iact_column (gretl_matrix *m, int r1, int r2, int *err)
 {
     int j;
 
-    for (j=3; j<m->cols; j+=2) {
-	if (gretl_matrix_get(m, i, j) == 0) {
+    for (j=3; j+1<m->cols; j+=2) {
+	if (gretl_matrix_get(m, r1, j) == 0 &&
+	    gretl_matrix_get(m, r2, j) == 0) {
 	    return j;
 	}
     }
@@ -6720,6 +6764,23 @@ static int get_iact_column (gretl_matrix *m, int i, int *err)
     /* looks like we need more columns */
     *err = resize_listinfo_matrix(m);
     return *err ? -1 : m->cols - 2;
+}
+
+/* Is the series at (1-based) list position @p already recorded in @m
+   as a square or interaction term derived from the series at position
+   @i? Used to prevent two identical series (e.g. a dummy and its
+   square) from each being classed as a derived term of the other.
+*/
+
+static int is_child_of (const gretl_matrix *m, int p, int i)
+{
+    if (gretl_matrix_get(m, p-1, 0) != 0) {
+	return 0; /* still primary */
+    }
+
+    return gretl_matrix_get(m, p-1, 2) == i ||
+	gretl_matrix_get(m, p-1, 3) == i ||
+	gretl_matrix_get(m, p-1, 4) == i;
 }
 
 /* The (optionally) "condensed" version of the listinfo_matrix includes
@@ -6745,33 +6806,21 @@ static int condense_listinfo_matrix (gretl_matrix **pm,
 	}
     }
 
-    if (n == m->rows) {
-#if 0 /* not ready yet */
-	char **S;
-	int serr = 0;
-
-	for (i=0; i<m->rows; i++) {
-	    m->val[i] = 1.0 + i;
-	}
-	S = gretl_list_get_names_array(list, dset, &serr);
-	if (S != NULL) {
-	    gretl_matrix_set_rownames(m, S);
-	}
-#endif
-	/* nothing more to be done */
-	return 0;
-    }
-
     mc = gretl_matrix_alloc(n, m->cols);
     if (mc == NULL) {
 	return E_ALLOC;
     }
 
     S = strings_array_new(n);
+    if (S == NULL) {
+	gretl_matrix_free(mc);
+	return E_ALLOC;
+    }
 
     ic = 0;
     for (i=0; i<m->rows; i++) {
 	if (m->val[i] == 1) {
+	    /* a primary variable: set its list position */
 	    gretl_matrix_set(mc, ic, 0, i+1.0);
 	    for (j=1; j<m->cols; j++) {
 		x = gretl_matrix_get(m, i, j);
@@ -6871,7 +6920,7 @@ static gretl_matrix *linfo_matrix_via_labels (const int *list,
 		gretl_matrix_set(ret, i-1, 3, ia1);
 		gretl_matrix_set(ret, i-1, 4, ia2);
 		/* we may need to expand the number of columns */
-		iacol = get_iact_column(ret, i, err);
+		iacol = get_iact_column(ret, ia1-1, ia2-1, err);
 		if (!*err) {
 		    /* insert cross references in parents' rows */
 		    gretl_matrix_set(ret, ia1-1, iacol, ia2);
@@ -6902,15 +6951,159 @@ static gretl_matrix *linfo_matrix_via_labels (const int *list,
     return ret;
 }
 
+/* Support for speeding up the "via data" search for squares and
+   interactions. We pick a "probe" observation, record the values there,
+   and sort them.  A necessary condition for xi = xj * xk over the whole
+   sample is that it holds at the probe observation, which lets us find
+   the candidate partners @k of a given (i, j) pair by binary search
+   rather than by scanning the whole list. Candidates are always
+   verified by validate_relationship() over the full sample, so the
+   probe only serves to prune.
+*/
+
+typedef struct {
+    double x;
+    int pos; /* 1-based position in the list */
+} probe_val;
+
+static int probe_val_cmp (const void *a, const void *b)
+{
+    const probe_val *pa = a;
+    const probe_val *pb = b;
+
+    return (pa->x > pb->x) - (pa->x < pb->x);
+}
+
+static int int_cmp (const void *a, const void *b)
+{
+    const int *ia = a;
+    const int *ib = b;
+
+    return (*ia > *ib) - (*ia < *ib);
+}
+
+#define PROBE_SCAN 200
+
+/* Pick up to NPROBE observations, among the first PROBE_SCAN of the
+   sample, preferring those with the fewest zero values (zeros are
+   uninformative for products). The observation indices are written to
+   @tp, best first.  Returns the number found (possibly zero).
+*/
+
+#define NPROBE 4
+
+static int find_probe_obs (const int *list, const DATASET *dset, int *tp)
+{
+    int tmax = dset->t1 + PROBE_SCAN - 1;
+    int tz[NPROBE];
+    int t, i, p, np = 0;
+    double x;
+
+    if (tmax > dset->t2) {
+	tmax = dset->t2;
+    }
+
+    for (t=dset->t1; t<=tmax; t++) {
+	int nz = 0, ok = 1;
+
+	for (i=1; i<=list[0]; i++) {
+	    x = dset->Z[list[i]][t];
+	    if (na(x)) {
+		ok = 0;
+	    } else if (x == 0) {
+		nz++;
+	    }
+	}
+	if (!ok) {
+	    continue;
+	}
+	/* insertion into the (sorted) list of best candidates */
+	for (p=np; p>0 && tz[p-1] > nz; p--) {
+	    if (p < NPROBE) {
+		tp[p] = tp[p-1];
+		tz[p] = tz[p-1];
+	    }
+	}
+	if (p < NPROBE) {
+	    tp[p] = t;
+	    tz[p] = nz;
+	    if (np < NPROBE) {
+		np++;
+	    }
+	}
+    }
+
+    return np;
+}
+
+/* Necessary conditions at all probe observations: series i is the
+   square of j, or the product of j and k */
+
+static int probe_square_ok (double **vp, int nprobe, int i, int j)
+{
+    int p;
+
+    for (p=0; p<nprobe; p++) {
+	if (!linfo_close(vp[p][i], vp[p][j] * vp[p][j])) {
+	    return 0;
+	}
+    }
+
+    return 1;
+}
+
+static int probe_iact_ok (double **vp, int nprobe, int i, int j, int k)
+{
+    int p;
+
+    for (p=1; p<nprobe; p++) {
+	if (!linfo_close(vp[p][i], vp[p][j] * vp[p][k])) {
+	    return 0;
+	}
+    }
+
+    return 1;
+}
+
+/* Lower bound: first index in @pv (length @np, sorted by x) whose
+   value is >= @target */
+
+static int probe_lower_bound (const probe_val *pv, int np, double target)
+{
+    int lo = 0, hi = np;
+
+    while (lo < hi) {
+	int mid = lo + (hi - lo) / 2;
+
+	if (pv[mid].x < target) {
+	    lo = mid + 1;
+	} else {
+	    hi = mid;
+	}
+    }
+
+    return lo;
+}
+
 static gretl_matrix *linfo_matrix_via_data (const int *list,
 					    const DATASET *dset,
 					    gretlopt opt,
 					    int *err)
 {
     gretl_matrix *ret = NULL;
+    probe_val *pv = NULL;
+    double *vp[NPROBE] = {NULL};
+    double *v = NULL;
+    int *cand = NULL;
+    int tp[NPROBE];
+    int nprobe = 0;
+    const double *Zi;
+    double xs;
+    int ts;
     int i, vi, j, vj, k, vk;
     int pcol = 0, dcol = 1;
     int iacol, sqcol = 2;
+    int t0 = -1, np = 0;
     int n;
 
     if (list == NULL || list[0] == 0) {
@@ -6923,6 +7116,57 @@ static gretl_matrix *linfo_matrix_via_data (const int *list,
     if (ret == NULL) {
 	*err = E_ALLOC;
 	return ret;
+    }
+
+    cand = malloc(n * sizeof *cand);
+    if (cand == NULL) {
+	*err = E_ALLOC;
+	gretl_matrix_free(ret);
+	return NULL;
+    }
+
+    if (n > 2) {
+	/* try to set up the "probe" apparatus */
+	nprobe = find_probe_obs(list, dset, tp);
+    }
+    if (nprobe > 0) {
+	int p, ok = 1;
+
+	pv = malloc(n * sizeof *pv);
+	for (p=0; p<nprobe; p++) {
+	    vp[p] = malloc((n + 1) * sizeof **vp);
+	    if (vp[p] == NULL) ok = 0;
+	}
+	if (pv == NULL || !ok) {
+	    /* fall back to the plain search */
+	    free(pv);
+	    pv = NULL;
+	    for (p=0; p<nprobe; p++) {
+		free(vp[p]);
+		vp[p] = NULL;
+	    }
+	    nprobe = 0;
+	}
+    }
+    if (nprobe > 0) {
+	int p;
+
+	t0 = tp[0];
+	v = vp[0];
+	for (p=1; p<nprobe; p++) {
+	    for (i=1; i<=n; i++) {
+		vp[p][i] = dset->Z[list[i]][tp[p]];
+	    }
+	}
+	for (i=1; i<=n; i++) {
+	    v[i] = dset->Z[list[i]][t0];
+	    if (list[i] != 0) {
+		pv[np].x = v[i];
+		pv[np].pos = i;
+		np++;
+	    }
+	}
+	qsort(pv, np, sizeof *pv, probe_val_cmp);
     }
 
     for (i=1; i<=n && !*err; i++) {
@@ -6940,27 +7184,100 @@ static gretl_matrix *linfo_matrix_via_data (const int *list,
 	    /* insert dummy flag in this row */
 	    gretl_matrix_set(ret, i-1, dcol, 1);
 	}
+	/* Find the first observation at which series i is non-zero
+	   (and not missing): there, any parent of i must be non-zero
+	   too, and must satisfy the relationship exactly. This is
+	   very selective for sparse series such as dummies.
+	*/
+	Zi = dset->Z[vi];
+	xs = 0;
+	for (ts=dset->t1; ts<=dset->t2; ts++) {
+	    if (Zi[ts] != 0 && !na(Zi[ts])) {
+		xs = Zi[ts];
+		break;
+	    }
+	}
+	if (ts > dset->t2) {
+	    ts = -1;
+	}
 	for (j=1; j<=n && !matched; j++) {
+	    int nc = 0;
+	    double pj = NADBL;
+
 	    vj = list[j];
-	    if (j == i || vj == 0) continue;
-	    if (validate_relationship(vj, vi, 0, dset)) {
+	    if (j == i || vj == 0 || is_child_of(ret, j, i)) {
+		continue;
+	    }
+	    if (ts >= 0) {
+		pj = dset->Z[vj][ts];
+	    }
+	    if ((nprobe == 0 || probe_square_ok(vp, nprobe, i, j)) &&
+		(ts < 0 || na(pj) || linfo_close(xs, pj * pj)) &&
+		validate_relationship(vj, vi, 0, dset)) {
 		/* mark this series as non-primary, square */
 		gretl_matrix_set(ret, i-1, pcol, 0);
 		gretl_matrix_set(ret, i-1, sqcol, j);
 		/* insert square ref in parent's row */
 		gretl_matrix_set(ret, j-1, sqcol, i);
 		matched = 1;
+		break;
 	    }
-	    for (k=1; k<=n && !matched; k++) {
+	    if (ts >= 0 && !na(pj) && pj == 0) {
+		/* the product with j can't match a non-zero value */
+		continue;
+	    }
+	    /* Collect candidate partners @k > j (the product is
+	       symmetric, so lower values of k were already covered
+	       when they played the role of j). Without a probe,
+	       every k > j is a candidate.
+	    */
+	    if (t0 < 0) {
+		for (k=j+1; k<=n; k++) {
+		    cand[nc++] = k;
+		}
+	    } else if (v[j] == 0) {
+		if (v[i] == 0) {
+		    for (k=j+1; k<=n; k++) {
+			cand[nc++] = k;
+		    }
+		}
+	    } else {
+		double target = v[i] / v[j];
+		double w = 1.0e-12 * fabs(target);
+		int m = probe_lower_bound(pv, np, target - w);
+
+		for ( ; m < np && pv[m].x <= target + w; m++) {
+		    if (pv[m].pos > j) {
+			cand[nc++] = pv[m].pos;
+		    }
+		}
+		if (nc > 1) {
+		    qsort(cand, nc, sizeof *cand, int_cmp);
+		}
+	    }
+	    for (int c=0; c<nc && !matched; c++) {
+		k = cand[c];
 		vk = list[k];
-		if (k == i || k == j || vk == 0) continue;
+		if (k == i || vk == 0 || is_child_of(ret, k, i)) {
+		    continue;
+		}
+		if (ts >= 0 && !na(pj)) {
+		    double pk = dset->Z[vk][ts];
+
+		    if (!na(pk) && !linfo_close(xs, pj * pk)) {
+			continue;
+		    }
+		}
+		if (nprobe > 1 && !probe_iact_ok(vp, nprobe, i, j, k)) {
+		    continue;
+		}
 		if (validate_relationship(vj, vk, vi, dset)) {
 		    /* mark this series as non-primary, interaction */
 		    gretl_matrix_set(ret, i-1, pcol, 0);
 		    gretl_matrix_set(ret, i-1, 3, j);
 		    gretl_matrix_set(ret, i-1, 4, k);
 		    /* we may need to expand the number of columns */
-		    iacol = get_iact_column(ret, i, err);
+		    iacol = get_iact_column(ret, j-1, k-1, err);
 		    if (!*err) {
 			/* insert cross references in parents' rows */
 			gretl_matrix_set(ret, j-1, iacol, k);
@@ -6973,6 +7290,12 @@ static gretl_matrix *linfo_matrix_via_data (const int *list,
 	    }
 	}
     }
+
+    for (i=0; i<nprobe; i++) {
+	free(vp[i]);
+    }
+    free(pv);
+    free(cand);
 
     if (*err) {
 	gretl_matrix_free(ret);

@@ -5386,7 +5386,7 @@ static NODE *matrix_fill_func (NODE *l, NODE *r, int f, parser *p)
         gretl_matrix_random_fill(ret->v.m, D_NORMAL);
         break;
     case F_RANDPERM:
-        p->err = fill_permutation_vector(ret->v.m, n);
+        p->err = fill_permutation_vector(ret->v.m, n, 0);
         break;
     default:
         break;
@@ -8510,7 +8510,7 @@ static NODE *in_list_node (NODE *l, NODE *r, parser *p)
     return ret;
 }
 
-static NODE *list_info_node (NODE *l, NODE *r, parser *p)
+static NODE *list_info_node (NODE *l, NODE *r, int f, parser *p)
 {
     NODE *ret = aux_matrix_node(p);
     int k = 0;
@@ -8520,21 +8520,34 @@ static NODE *list_info_node (NODE *l, NODE *r, parser *p)
     }
 
     if (!p->err && !null_node(r)) {
-        k = node_get_int(r, p);
+	if (f == HF_LISTINFO) {
+	    k = node_get_int(r, p);
+	} else {
+	    k = node_get_bool(r, p, 0);
+	}
     }
 
     if (!p->err) {
         const int *list = l->v.ivec;
         gretlopt opt = OPT_NONE;
 
-        if (k & 1) {
-	    /* "condense" the result */
-            opt |= OPT_C;
-        }
-        if (k & 2) {
-	    /* rely on data rather than just labels */
-            opt |= OPT_B;
-        }
+	if (f == HF_LISTINFO) {
+	    /* legacy "hidden" function */
+	    if (k & 1) {
+		/* "condense" the result */
+		opt |= OPT_C;
+	    }
+	    if (k & 2) {
+		/* rely on data rather than series labels */
+		opt |= OPT_B;
+	    }
+        } else {
+	    /* current public function */
+	    opt = OPT_B;
+	    if (k) {
+		opt |= OPT_C;
+	    }
+	}
         ret->v.m = list_info_matrix(list, p->dset, opt, &p->err);
     }
 
@@ -20147,8 +20160,9 @@ static NODE *eval (NODE *t, parser *p)
         break;
     case F_INLIST:
     case HF_LISTINFO:
-        if (l->t == LIST && t->t == HF_LISTINFO) {
-            ret = list_info_node(l, r, p);
+    case F_LISTINFO:
+        if (l->t == LIST && (t->t == HF_LISTINFO || t->t == F_LISTINFO)) {
+            ret = list_info_node(l, r, t->t, p);
         } else if (ok_list_node(l, p)) {
             ret = in_list_node(l, r, p);
         } else {
@@ -23433,6 +23447,17 @@ void autoreg_genr_report (const double *x, const double *y,
 
 #endif
 
+static DATASET *get_remedial_dataset (void)
+{
+    static DATASET *rdset;
+
+    if (rdset == NULL) {
+	rdset = datainfo_new();
+    }
+
+    return rdset;
+}
+
 int realgen (const char *s, parser *p, DATASET *dset, PRN *prn,
              int flags, int targtype)
 {
@@ -23446,6 +23471,16 @@ int realgen (const char *s, parser *p, DATASET *dset, PRN *prn,
                 getsymb(targtype), s);
     }
 #endif
+
+    if (dset == NULL) {
+	/* Just in case gretl4py or other third party code calls a
+	   caller of realgen() with the @dset argument set to NULL.
+	*/
+	dset = get_remedial_dataset();
+	if (dset == NULL) {
+	    return E_ALLOC;
+	}
+    }
 
     if (flags & P_EXEC) {
 #if EDEBUG

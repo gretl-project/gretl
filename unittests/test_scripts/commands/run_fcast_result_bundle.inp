@@ -16,13 +16,13 @@ bundle b = $result
 
 # Then $result holds fcast and fcse equal to the old accessors
 assert(typeof(b) == 5)
-assert(maxr(abs(b.fcast - fc)) < 1.0e-12)
-assert(maxr(abs(b.fcse - se)) < 1.0e-12)
+assert(max(abs(b.fcast - fc)) < 1.0e-12)
+assert(max(abs(b.fcse - se)) < 1.0e-12)
 
 # and the confidence interval is fcast -/+ t * se
 scalar cv = critical(t, $df, 0.025)
-assert(maxr(abs(b.lower - (fc - cv*se))) < 1.0e-10)
-assert(maxr(abs(b.upper - (fc + cv*se))) < 1.0e-10)
+assert(max(abs(b.lower - (fc - cv*se))) < 1.0e-10)
+assert(max(abs(b.upper - (fc + cv*se))) < 1.0e-10)
 assert(b.alpha == 0.05)
 assert(abs(b.coverage - 0.95) < 1.0e-12)
 assert(b.depvar == "LRM")
@@ -47,8 +47,8 @@ matrix fcx = bx.fcast
 matrix sex = bx.fcse
 scalar a0 = bx.a0
 assert(bx.transform == "exponentiate")
-assert(maxr(abs(bx.lower - exp(log(fcx/a0) - cv*sex))) < 1.0e-6 * maxr(fcx))
-assert(maxr(abs(bx.upper - exp(log(fcx/a0) + cv*sex))) < 1.0e-6 * maxr(fcx))
+assert(max(abs(bx.lower - exp(log(fcx/a0) - cv*sex))) < 1.0e-6 * max(fcx))
+assert(max(abs(bx.upper - exp(log(fcx/a0) + cv*sex))) < 1.0e-6 * max(fcx))
 assert(minr(bx.lower) > 0)
 assert(minr(bx.fcast - bx.lower) > 0)
 assert(minr(bx.upper - bx.fcast) > 0)
@@ -67,7 +67,7 @@ assert(bi.transform == "integrate")
 assert(bi.depvar == "LRM")
 assert(bi.t1 == 45 && bi.t2 == 55)
 assert(rows(bi.fcast) == rows(bi.lower) || rows(bi.lower) == rows(bi.fcse))
-assert(maxr(abs(bi.upper - bi.lower - 2*cv*bi.fcse)) < 1.0e-10)
+assert(max(abs(bi.upper - bi.lower - 2*cv*bi.fcse)) < 1.0e-10)
 assert(minr(bi.fcast) > 5)
 
 # When --exponentiate is wrongly given for a differenced regressand,

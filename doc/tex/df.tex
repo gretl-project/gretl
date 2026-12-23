@@ -277,11 +277,11 @@ asymptotic variant by using an option flag or other command.
 \begin{itemize}
 \item The \texttt{ols} and \texttt{tsls} commands support a
   \option{no-df-corr} option to suppress degrees of freedom
-  adjustment. In the case of Two-Stage Least Squares it's certainly
-  arguable that df correction should not be performed by default,
-  however gretl does this, largely for comparability with other
-  software (for example \textsf{Stata}'s \texttt{ivreg} command).  But
-  you can override the default if you wish.
+  adjustment. In the case of Two-Stage Least Squares it's arguable that
+  df correction should not be performed by default.  Gretl nonetheless
+  does this, largely for comparability with other software (for example
+  \textsf{Stata}'s \texttt{ivreg} command).  But you can override the
+  default if you wish.
 \item The \texttt{estimate} command, for systems of equations, also
   supports the \option{no-df-corr} option when the specified
   estimation method is OLS or TSLS. (For other estimators supported by

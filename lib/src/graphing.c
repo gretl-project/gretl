@@ -246,10 +246,10 @@ int gnuplot_test_command (const char *cmd)
     return ret;
 }
 
-#endif /* not WIN32 */
+#endif /* non-WINDOWS code */
 
-/* Apparatus for getting the gnuplot version, either
-   in numerical form or as a string
+/* Apparatus for setting and getting the gnuplot version, either in
+   numerical form or as a string.
 */
 
 static char gpver_string[16];
@@ -265,48 +265,91 @@ static void set_gpver_number (const char *s)
     }
 }
 
+#ifndef WIN32
+
 static int get_gp_version_info (void)
 {
-    gchar *qname = NULL;
-    gchar *fname = NULL;
+    gchar *line = NULL;
     gchar *buf = NULL;
+    gint status = 0;
+    gboolean ok;
+    int err = 0;
+
+    if (*gnuplot_path == '\0') {
+        strcpy(gnuplot_path, gretl_gnuplot_path());
+    }
+    if (*gnuplot_path == '\0') {
+        return 0;
+    }
+
+    line = g_strdup_printf("\"%s\" -e 'set print \"-\"; "
+			   "print sprintf(\"%%.1f.%%s\", GPVAL_VERSION, GPVAL_PATCHLEVEL)'",
+			   gnuplot_path);
+    ok = g_spawn_command_line_sync(line, &buf, NULL, &status, NULL);
+
+    if (!ok || buf == NULL) {
+	err = 1;
+    } else {
+	g_strstrip(buf);
+	*gpver_string = '\0';
+	strncat(gpver_string, buf, sizeof(gpver_string) - 1);
+	set_gpver_number(gpver_string);
+    }
+
+    g_free(buf);
+    g_free(line);
+
+    return err;
+}
+
+#else /* Windows */
+
+static int get_gp_version_info (void)
+{
+    DWORD pid = GetCurrentProcessId();
+    gchar *tmp;
+    gchar *buf = NULL;
+    gchar *qpath = NULL;
+    gchar *apath = NULL;
     FILE *fp;
     int err = 0;
 
     if (*gnuplot_path == '\0') {
         strcpy(gnuplot_path, gretl_gnuplot_path());
     }
-
     if (*gnuplot_path == '\0') {
         return 0;
     }
 
-    qname = gretl_make_dotpath("gpver_query");
-    fname = gretl_make_dotpath("gpver.txt");
-#ifdef WIN32
-    win32_forwardize(fname);
-#endif
+    tmp = g_strdup_printf("gpver_query%u", pid);
+    qpath = gretl_make_dotpath(tmp);
+    g_free(tmp);
+    tmp = g_strdup_printf("gpver%u.txt", pid);
+    apath = gretl_make_dotpath(tmp);
+    g_free(tmp);
+    win32_forwardize(apath);
 
-    fp = gretl_fopen(qname, "w");
+    fp = gretl_fopen(qpath, "w");
     if (fp == NULL) {
         err = E_FOPEN;
     } else {
-        /* write a little query script */
-        fputs("gpver = sprintf(\"%.1f.%s\", GPVAL_VERSION, GPVAL_PATCHLEVEL)\n", fp);
-        fprintf(fp, "set print \"%s\"\n", fname);
-        fputs("print gpver\n", fp);
+        /* write a query script */
+        fputs("GPVER = sprintf(\"%.1f.%s\", GPVAL_VERSION, GPVAL_PATCHLEVEL)\n", fp);
+        fprintf(fp, "set print \"%s\"\n", apath);
+        fputs("print GPVER\n", fp);
         fclose(fp);
     }
 
     if (!err) {
         /* send script to gnuplot for execution */
-        buf = g_strdup_printf("\"%s\" \"%s\"", gnuplot_path, qname);
+        buf = g_strdup_printf("\"%s\" \"%s\"", gnuplot_path, qpath);
         err = gretl_spawn(buf);
+	g_free(buf);
     }
 
     if (!err) {
         /* read version info from response */
-        fp = gretl_fopen(fname, "r");
+        fp = gretl_fopen(apath, "r");
         if (fp != NULL) {
             if (fgets(gpver_string, sizeof gpver_string, fp)) {
                 g_strstrip(gpver_string);
@@ -316,14 +359,16 @@ static int get_gp_version_info (void)
         }
     }
 
-    gretl_remove(qname);
-    gretl_remove(fname);
-    g_free(qname);
-    g_free(fname);
-    g_free(buf);
+    /* clean up */
+    gretl_remove(qpath);
+    gretl_remove(apath);
+    g_free(qpath);
+    g_free(apath);
 
     return err;
 }
+
+#endif /* WIN32-specific code */
 
 double gnuplot_version (void)
 {
@@ -953,7 +998,7 @@ static int gnuplot_has_tikz (void)
 int gnuplot_has_wxt (void)
 {
     /* There's no WxWidgets support in the current
-       Windows build of gnuplot 5
+       Windows build of gnuplot
     */
     return 0;
 }
@@ -961,7 +1006,7 @@ int gnuplot_has_wxt (void)
 static int gnuplot_has_tikz (void)
 {
     /* There's no Lua/TikZ support in the current
-       Windows build of gnuplot 5
+       Windows build of gnuplot
     */
     return 0;
 }
@@ -1945,7 +1990,7 @@ const char *get_png_line_for_plotspec (const GPT_SPEC *spec)
     }
     sprintf(size_string, " size %d,%d", w, h);
 
-     write_png_font_string(font_string, ad_hoc_fontspec, spec->code,
+    write_png_font_string(font_string, ad_hoc_fontspec, spec->code,
 			  spec->fontstr, spec->scale);
     sprintf(term_line, "set term pngcairo%s%s noenhanced",
             font_string, size_string);
@@ -2327,9 +2372,16 @@ static FILE *gp_set_up_batch (char *fname,
             /* write terminal/style/output lines */
             print_term_string(fmt, ptype, flags, fp);
             write_plot_output_line(gnuplot_outname, fp);
-        } else if (ptype != PLOT_GRIDPLOT) {
-            /* just write style lines */
-            write_plot_line_styles(ptype, fp);
+        } else {
+	    if (special_plot_size_is_set()) {
+                fprintf(fp, "# plot-size: %d,%d\n",
+                        (int) special_width, (int) special_height);
+		clear_special_plot_size();
+	    }
+	    if (ptype != PLOT_GRIDPLOT) {
+		/* just write style lines */
+		write_plot_line_styles(ptype, fp);
+	    }
         }
         if (get_local_decpoint() == ',') {
             fputs("set decimalsign ','\n", fp);
@@ -9834,6 +9886,11 @@ int gnuplot_process_input (const char *literal, gretlopt opt, PRN *prn)
     if (opt & OPT_E) {
         /* --alpha=<val> */
         maybe_record_alpha(OPT_E);
+    }
+
+    err = maybe_set_plot_size(opt);
+    if (err) {
+	return err;
     }
 
     /* open our own file for writing */

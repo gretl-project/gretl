@@ -265,7 +265,7 @@ gretl_matrix *gretl_matrix_vector_stat (const gretl_matrix *m,
 					GretlVecStat vs, int rowwise,
 					int skip_na, int *err);
 
-int fill_permutation_vector (gretl_vector *v, int n);
+int fill_permutation_vector (gretl_vector *v, int n, int sort);
 
 int substitute_values (double *dest, const double *src, int n,
 		       const double *v0, int n0,

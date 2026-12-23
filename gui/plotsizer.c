@@ -1,3 +1,8 @@
+/* Apparatus to support selection of specific width and height of a plot
+   in pixels, in gretl's GUI plot editor. Added with Claude's
+   assistance, November/December 2026.
+*/
+
 struct plot_sizer {
     plot_editor *ed; /* parent editor struct */
     GtkWidget *pb;   /* preserve aspect button */

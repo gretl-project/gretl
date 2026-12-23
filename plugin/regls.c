@@ -377,7 +377,7 @@ static int randomize_rows (gretl_matrix *X, gretl_matrix *y)
     }
 
     /* @vp is a uniform random permutation of 1..X->rows */
-    fill_permutation_vector(vp, X->rows);
+    fill_permutation_vector(vp, X->rows, 0);
 
     /* Gather the rows of X and y into @Tmp in the order given by @vp,
        then copy back. Doing this via a scratch buffer (rather than a

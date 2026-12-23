@@ -10,11 +10,7 @@ function list GenerateExampleData(scalar phi, scalar T)
     A = {phi, 0; 0.5, 0.8}
     U = mnormal(T, 2) * K'
     Y = varsimul(A, U, zeros(1,2))
-    list ret = null
-    loop i = 1..2 
-        series y$i = Y[2:,i]
-        ret += y$i
-    endloop
+    list ret = mat2list(Y[2:,], "y")
     return ret
 end function
 
@@ -30,15 +26,25 @@ Model.horizon = 20
 SVAR_estimate(&Model)
 
 SVAR_boot(&Model, 1000, 0.95)
+gpbuild irfs0
 IRFplot(&Model, 1, 1)
 IRFplot(&Model, 1, 2)
+end gpbuild
 
 Model.biascorr = 1
 SVAR_boot(&Model, 1000, 0.95)
+gpbuild irfs1
 IRFplot(&Model, 1, 1)
 IRFplot(&Model, 1, 2)
+end gpbuild
 
 Model.biascorr = 2
 SVAR_boot(&Model, 1000, 0.95)
+gpbuild irfs2
 IRFplot(&Model, 1, 1)
 IRFplot(&Model, 1, 2)
+end gpbuild
+
+gridplot irfs0 --rows=1 --title="No correction" --output=display
+gridplot irfs1 --rows=1 --title="Partial correction" --output=display
+gridplot irfs2 --rows=1 --title="Full correction" --output=display
