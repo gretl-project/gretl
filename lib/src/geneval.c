@@ -8531,13 +8531,13 @@ static NODE *list_info_node (NODE *l, NODE *r, int f, parser *p)
         gretlopt opt = OPT_NONE;
 
 	if (f == HF_LISTINFO) {
-	    /* legacy hidden function */
+	    /* legacy "hidden" function */
 	    if (k & 1) {
 		/* "condense" the result */
 		opt |= OPT_C;
 	    }
 	    if (k & 2) {
-		/* rely on data rather than just labels */
+		/* rely on data rather than series labels */
 		opt |= OPT_B;
 	    }
         } else {
