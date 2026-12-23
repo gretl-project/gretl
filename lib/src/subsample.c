@@ -953,113 +953,92 @@ static int make_weekday_mask (const DATASET *dset, char *mask)
     }
 }
 
-/* Make a list of the series to be examined when constructing a mask
-   based on missing values: either those in @list (if non-NULL) or all
-   non-hidden series, excluding the generic series "time" and "index"
-   if @skip_generic is non-zero. The first element of the returned
-   array is the number of series that follow. We build this list once
-   so that we can traverse the data series-by-series (contiguous
-   memory access) rather than observation-by-observation.
-*/
-
-static int *mask_series_list (const int *list, const DATASET *dset,
-			      int skip_generic)
-{
-    int *ret = malloc(dset->v * sizeof *ret + sizeof *ret);
-    int i, n = 0;
-
-    if (ret == NULL) {
-	return NULL;
-    }
-
-    if (list != NULL && list[0] > 0) {
-	for (i=1; i<=list[0]; i++) {
-	    ret[++n] = list[i];
-	}
-    } else {
-	int vt = -1, vi = -1;
-
-	if (skip_generic) {
-	    vt = current_series_index(dset, "time");
-	    vi = current_series_index(dset, "index");
-	}
-	for (i=1; i<dset->v; i++) {
-	    if (!series_is_hidden(dset, i) && i != vt && i != vi) {
-		ret[++n] = i;
-	    }
-	}
-    }
-    ret[0] = n;
-
-    return ret;
-}
-
-/* write into @mask: 0 for observations at which _all_ variables
+/* Write into @mask: 0 for observations at which _all_ variables
    (or all variables in @list, if @list is non-NULL) have missing
    values, 1 for all other observations (that have at least one
    non-NA). (Refinement: if no list is given, we ignore the generic
    variables "time" and "index".)
+
+   This is used in implementing the --⁠no-all-missing option for
+   the "smpl" command.
 */
 
 static int
 make_empty_mask (const int *list, const DATASET *dset, char *mask)
 {
-    int *vlist = mask_series_list(list, dset, 1);
     const double *x;
     int i, t;
-
-    if (vlist == NULL) {
-	return E_ALLOC;
-    }
 
     for (t=0; t<dset->n; t++) {
 	mask[t] = 0;
     }
 
-    for (i=1; i<=vlist[0]; i++) {
-	x = dset->Z[vlist[i]];
-	for (t=0; t<dset->n; t++) {
-	    if (!mask[t] && !na(x[t])) {
-		mask[t] = 1;
+    if (list != NULL) {
+	for (i=1; i<=list[0]; i++) {
+	    x = dset->Z[list[i]];
+	    for (t=0; t<dset->n; t++) {
+		if (!mask[t] && !na(x[t])) {
+		    mask[t] = 1;
+		}
+	    }
+	}
+    } else {
+	int vt = current_series_index(dset, "time");
+	int vi = current_series_index(dset, "index");
+
+	for (i=1; i<dset->v; i++) {
+	    if (i == vt || i == vi) {
+		continue;
+	    }
+	    x = dset->Z[i];
+	    for (t=0; t<dset->n; t++) {
+		if (!mask[t] && !na(x[t])) {
+		    mask[t] = 1;
+		}
 	    }
 	}
     }
 
-    free(vlist);
-
     return 0;
 }
 
-/* write into @mask: 0 for observations at which _any_ variable
+/* Write into @mask: 0 for observations at which _any_ variable
    (or any variable in @list, if @list is non-NULL) has a missing
    value, 1 for all other observations.
+
+   This is used in implementing the --⁠no-missing option for the
+   "smpl" command.
 */
 
 static int
 make_missing_mask (const int *list, const DATASET *dset, char *mask)
 {
-    int *vlist = mask_series_list(list, dset, 0);
     const double *x;
     int i, t;
-
-    if (vlist == NULL) {
-	return E_ALLOC;
-    }
 
     for (t=0; t<dset->n; t++) {
 	mask[t] = 1;
     }
 
-    for (i=1; i<=vlist[0]; i++) {
-	x = dset->Z[vlist[i]];
-	for (t=0; t<dset->n; t++) {
-	    if (na(x[t])) {
-		mask[t] = 0;
+    if (list != NULL) {
+	for (i=1; i<=list[0]; i++) {
+	    x = dset->Z[list[i]];
+	    for (t=0; t<dset->n; t++) {
+		if (na(x[t])) {
+		    mask[t] = 0;
+		}
+	    }
+	}
+    } else {
+	for (i=1; i<dset->v; i++) {
+	    x = dset->Z[i];
+	    for (t=0; t<dset->n; t++) {
+		if (na(x[t])) {
+		    mask[t] = 0;
+		}
 	    }
 	}
     }
-
-    free(vlist);
 
     return 0;
 }
@@ -1825,6 +1804,16 @@ make_restriction_mask (int mode, const char *s,
     char *mask = NULL;
     int sn = 0, err = 0;
 
+    if (mode == SUBSAMPLE_DROP_MISSING || mode == SUBSAMPLE_DROP_EMPTY) {
+	/* It's OK if @list is NULL -- in which case we check (almost)
+	   all series -- but not OK if it's non-NULL but empty.
+	*/
+	if (list != NULL && list[0] == 0) {
+	    gretl_errmsg_set(_("Invalid (empty) list in smpl"));
+	    return E_INVARG;
+	}
+    }
+
     if (needs_string_arg(mode) && (s == NULL || *s == '\0')) {
 	return E_ARGS;
     }
@@ -2322,7 +2311,7 @@ static int handle_ts_perma_restrict (char *mask, DATASET *dset,
 }
 
 static int check_restrict_options (gretlopt opt, const char *param,
-				   int *replace)
+				   const int *list, int *replace)
 {
     /* We'll accept the redundant combination of the options --dummy
        (OPT_O) and --restrict (OPT_R), but other than that the options
@@ -2495,7 +2484,18 @@ static int real_restrict_sample (const char *param,
     n_orig = dset->n;
 
     /* general check on incoming options */
-    err = check_restrict_options(opt, param, &replace);
+    err = check_restrict_options(opt, param, list, &replace);
+
+    /* If an empty list (as opposed to NULL) is given in conjunction
+       with --no-missing or --no-all-missing that means the smpl
+       command is a no-op */
+    if ((opt & (OPT_M | OPT_A)) && list != NULL && list[0] == 0) {
+	if (gretl_messages_on()) {
+	    pputs(prn, _("No observations were dropped!"));
+	    pputc(prn, '\n');
+	}
+	return 0;
+    }
 
     /* take a closer look at the --permanent option */
     if (!err && (opt & OPT_T)) {
