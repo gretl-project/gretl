@@ -1,3 +1,5 @@
+set verbose off
+
 /*
   _listinfo() with the "rely on data" option (2): check that
   (a) a series that is a parent in several interactions retains
@@ -5,7 +7,6 @@
   0/1 values are not each classified as the square of the other.
 */
 clear
-set verbose off
 set assert stop
 
 # Given: a parent (a) that features in two interactions, plus a square
