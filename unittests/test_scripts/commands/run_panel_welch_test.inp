@@ -1,0 +1,48 @@
+set verbose off
+set assert stop
+
+# Given an unbalanced panel in which some units have a single
+# observation
+set seed 99
+nulldata 40
+setobs 4 1:1 --stacked-time-series
+series x = normal()
+series y = 1 + x + $unit/5 + normal()
+y = ($unit <= 3 && time > 1) ? NA : y
+
+# When estimating fixed effects with robust standard errors
+outfile --buffer=out
+    panel y const x --robust
+end outfile
+
+# Then the Welch test is based only on the units with at least
+# two observations
+ols y const x --quiet
+series u = $uhat
+matrix X = {u, $unit}
+X = selifr(X, ok(X[,1]))
+matrix ids = values(X[,2])
+matrix T = {}
+matrix m = {}
+matrix s2 = {}
+loop i=1..rows(ids)
+    matrix ui = selifr(X[,1], X[,2] .= ids[i])
+    if rows(ui) > 1
+        T |= rows(ui)
+        m |= meanc(ui)
+        s2 |= sumc((ui .- meanc(ui)).^2) / (rows(ui) - 1)
+    endif
+endloop
+k = rows(T)
+assert(k == 7)
+w = T ./ s2
+W = sumc(w)
+h = sumc((1 .- w/W).^2 ./ (T .- 1))
+A = sumc(w .* (m .- sumc(w.*m)/W).^2) / (k - 1)
+W_F = A / (1 + 2*(k-2)*h / (k^2-1))
+
+string expected = sprintf("Welch F(%d, %.1f) = %g", k-1, (k^2-1)/(3*h), W_F)
+assert(instring(out, expected))
+
+print "Successfully finished tests."
+quit

@@ -2275,6 +2275,38 @@ static DATASET *group_means_dataset (panelmod_t *pan,
     return gset;
 }
 
+/* The list in the between model refers to series in the group-means
+   dataset: record as xlist the IDs of the regressors in the original
+   dataset. Series k >= 1 in the former corresponds to the k-th
+   non-constant term in the pooled model list.
+*/
+
+static int set_between_xlist (MODEL *pmod, const int *plist)
+{
+    int i, j, k, vi;
+
+    free(pmod->xlist);
+    pmod->xlist = gretl_list_sublist(pmod->list, 2, -1);
+    if (pmod->xlist == NULL) {
+        return E_ALLOC;
+    }
+
+    for (i=1; i<=pmod->xlist[0]; i++) {
+        vi = pmod->xlist[i];
+        if (vi == 0) {
+            continue;
+        }
+        for (j=1, k=0; j<=plist[0]; j++) {
+            if (plist[j] != 0 && ++k == vi) {
+                pmod->xlist[i] = plist[j];
+                break;
+            }
+        }
+    }
+
+    return 0;
+}
+
 /* spruce up the between model and attach it to pan */
 
 static int save_between_model (MODEL *pmod, const int *blist,
@@ -2300,6 +2332,7 @@ static int save_between_model (MODEL *pmod, const int *blist,
         }
         gretl_model_set_matrix_as_data(pmod, "uhat", uh);
         gretl_model_set_matrix_as_data(pmod, "yhat", yh);
+        err = set_between_xlist(pmod, pan->pooled->list);
     }
 
 #if 0
@@ -3062,6 +3095,13 @@ static int robust_fixed_effects_F (panelmod_t *pan)
         }
     }
 
+    /* only units with at least two observations contribute */
+    k = j;
+    if (k < 2) {
+        pan->Ffe = NADBL;
+        goto bailout;
+    }
+
     muhat /= W;
     A = sum_h = 0.0;
 
@@ -3084,6 +3124,8 @@ static int robust_fixed_effects_F (panelmod_t *pan)
     pan->Ffe = A / B;
     pan->Fdfn = k - 1;
     pan->Fdfd = (k * k - 1.0)/(3 * sum_h);
+
+ bailout:
 
     free(u);
     free(w);
@@ -4301,10 +4343,10 @@ static void save_breusch_pagan_result (panelmod_t *pan)
 
 static int breusch_pagan_LM (panelmod_t *pan, PRN *prn)
 {
-    double A = 0.0;
+    double A = 0.0, M = 0.0;
     int n = pan->pooled->nobs;
     int print_means = 0;
-    int i, t, M = 0;
+    int i, t;
 
     if ((pan->opt & OPT_V) && pan->effn <= 10) {
         print_means = 1;
@@ -4332,7 +4374,7 @@ static int breusch_pagan_LM (panelmod_t *pan, PRN *prn)
                         usum / (double) Ti);
             }
             A += usum * usum;
-            M += Ti * Ti;
+            M += (double) Ti * Ti;
         }
     }
 
@@ -5133,7 +5175,20 @@ MODEL real_panel_model (const int *list, DATASET *dset,
         dataset_drop_last_variables(dset, dset->v - orig_v);
     }
 
-    if (!err) {
+    if (!err && (opt & OPT_B)) {
+	/* xlist is already set, but it must not refer to any
+	   temporary time dummies that have now been deleted
+	*/
+	if (complex_subsampled()) {
+	    int i;
+
+	    for (i=mod.xlist[0]; i>0; i--) {
+		if (mod.xlist[i] >= orig_v) {
+		    gretl_list_delete_at_pos(mod.xlist, i);
+		}
+	    }
+	}
+    } else if (!err) {
 	/* equip the panel model with an xlist member */
 	int *dropped = gretl_model_get_list(&mod, "droplist");
 	int *xlist = gretl_list_sublist(mod.list, 2, -1);

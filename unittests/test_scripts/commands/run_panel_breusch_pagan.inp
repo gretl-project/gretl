@@ -1,0 +1,27 @@
+set verbose off
+set assert stop
+
+# Given a panel whose time-series length is such that the sum of
+# squared lengths exceeds the range of a 32-bit integer
+set seed 5
+nulldata 150000
+setobs 30000 1:1 --stacked-time-series
+series x = normal()
+series y = 1 + x + 0.1*$unit + normal()
+
+# When testing the pooled model against the panel alternatives
+ols y const x --quiet
+series u = $uhat
+panspec --quiet
+scalar panspec_BP = $test[2]
+
+# Then the Breusch-Pagan statistic is correct
+A = sum(psum(u)^2) / 30000
+M = 5 * 30000.0^2
+n = 150000
+BP = n^2 / (2*(M - n)) * (A/sum(u^2) - 1)^2
+
+assert(abs(panspec_BP/BP - 1) < 1.0e-8)
+
+print "Successfully finished tests."
+quit

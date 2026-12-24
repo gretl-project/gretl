@@ -1,0 +1,38 @@
+set verbose off
+set assert stop
+
+# Given a panel dataset in which the IDs of the regressors differ
+# from their positions in the model
+set seed 1234
+nulldata 60
+setobs 6 1:1 --stacked-time-series
+series x = normal()
+series unused = normal()
+series q = normal()
+series y = 1 + x + 0.5*q + normal()
+
+# When estimating the between model
+panel y const x q --between --quiet
+
+# Then $xlist refers to the series in the dataset
+list X = $xlist
+list expected = const x q
+assert(nelem(X) == 3)
+assert(sum({X} .!= {expected}) == 0)
+
+# and likewise when a collinear regressor is dropped
+series x2 = 2*x
+panel y const x x2 q --between --quiet
+list X = $xlist
+assert(nelem(X) == 3)
+assert(sum({X} .!= {expected}) == 0)
+
+# and when time dummies are requested on a subsample
+smpl x > -10 --restrict
+panel y const x q --between --time-dummies --quiet
+list X = $xlist
+assert(nelem(X) == 3)
+assert(sum({X} .!= {expected}) == 0)
+
+print "Successfully finished tests."
+quit
