@@ -6615,6 +6615,40 @@ static int get_interaction_names (const char *s,
     return ret;
 }
 
+static int scan_translated_square (const char *s, char *targ,
+				   size_t targsize)
+{
+    const char *fmt = _("= %s squared");
+    const char *p = strstr(fmt, "%s");
+    size_t slen = strlen(s);
+    size_t pre, post, n;
+
+    pre = p - fmt;          /* bytes before "%s" */
+    post = strlen(p + 2);   /* bytes after "%s" */
+
+    if (slen <= pre + post ||
+        strncmp(s, fmt, pre) != 0 ||
+        strcmp(s + slen - post, p + 2) != 0) {
+	/* format was not matched */
+        return 0;
+    }
+    n = slen - pre - post;
+    if (n >= targsize) {
+	/* string too long */
+        return 0;
+    }
+
+    memcpy(targ, s + pre, n);
+    targ[n] = '\0';
+    if (gretl_namechar_spn(targ) != n) {
+	/* not a valid gretl identifier */
+	*targ = '\0';
+	return 0;
+    }
+
+    return 1;
+}
+
 /* Given a series label @s, see if it can be recognized as identifying
    the series as the square of another, and if so write the name of the
    other into @targ.
@@ -6624,41 +6658,39 @@ static int get_square_parent_name (const char *s, char *targ,
 				   char *targ2)
 {
     const char *p;
-    int n1, n2, ret = 0;
+    int n, ret = 0;
 
     *targ = '\0';
 
-    if (*s == '=' && (p = strstr(s, " squared")) != NULL) {
-	/* "= PARENT squared" */
-	s++;
-	s += strspn(s, " ");
-	n1 = gretl_namechar_spn(s);
-	n2 = p - s;
-	if (n1 > 0 && n1 < VNAMELEN && n2 == n1) {
-	    strncat(targ, s, n1);
-	    ret = 1;
+    if (*s == '=') {
+	/* try for a (possibly translated) series label */
+	ret = scan_translated_square(s, targ, VNAMELEN);
+	if (ret) {
+	    return ret;
 	}
-    } else if (strchr(s, '^') != NULL) {
+    }
+
+    if (strchr(s, '^') != NULL) {
 	/* "PARENT^2" (possibly with embedded spaces) */
-	n1 = gretl_namechar_spn(s);
-	if (n1 > 0 && n1 < VNAMELEN) {
-	    p = s + n1;
+	n = gretl_namechar_spn(s);
+	if (n > 0 && n < VNAMELEN) {
+	    p = s + n;
 	    p += strspn(p, " ");
 	    if (*p == '^') {
 		p++;
 		p += strspn(p, " ");
 	    }
 	    if (!strcmp(p, "2")) {
-		strncat(targ, s, n1);
+		strncat(targ, s, n);
 		ret = 1;
 	    }
 	}
     } else if ((p = strstr(s, "square of ")) != NULL) {
 	p += 9;
 	p += strspn(p, " ");
-	n1 = gretl_namechar_spn(p);
-	if (n1 > 0 && n1 < VNAMELEN) {
-	    strncat(targ, p, n1);
+	n = gretl_namechar_spn(p);
+	if (n > 0 && n < VNAMELEN) {
+	    strncat(targ, p, n);
 	    ret = 1;
 	}
     } else if (get_interaction_names(s, targ, targ2)) {
