@@ -1,0 +1,88 @@
+set verbose off
+set assert stop
+
+# Given regressors x and w which differ only by a time-invariant
+# series z, so that they're collinear within units but not in the
+# pooled model. Regressing on {x, w} is then equivalent to
+# regressing on {x, z}, with b_w = b_z and b_x = b_x' - b_z.
+
+function void check_same (bundle A, bundle B)
+    # coefficients are ordered: const, x, w or z, q
+    matrix b = B.coeff
+    b[2] -= b[3]
+    assert(maxc(abs(A.coeff - b)) < 1.0e-8)
+    assert(abs(A.sigma - B.sigma) < 1.0e-8)
+    assert(abs(A.stderr[1] - B.stderr[1]) < 1.0e-8)
+    assert(abs(A.stderr[3] - B.stderr[3]) < 1.0e-8)
+    assert(abs(A.stderr[4] - B.stderr[4]) < 1.0e-8)
+    assert(maxc(abs(A.hausman - B.hausman)) < 1.0e-8)
+end function
+
+function void compare (series y, series x, series w, series z,
+                       series q, string opts)
+    panel y const x w q @opts --quiet
+    bundle A = $model
+    A.hausman = $hausman
+    panel y const x z q @opts --quiet
+    bundle B = $model
+    B.hausman = $hausman
+    check_same(A, B)
+end function
+
+set seed 1234
+nulldata 60
+setobs 6 1:1 --stacked-time-series
+series x = normal()
+series z = $unit % 4
+series w = x + z
+series q = normal()
+series y = 1 + x + 0.5*q + 0.3*$unit + normal()
+
+# When estimating random effects, then the results agree
+compare(y, x, w, z, q, "--random-effects")
+compare(y, x, w, z, q, "--random-effects --nerlove")
+compare(y, x, w, z, q, "--random-effects --robust")
+
+# including when the matrix form of the Hausman test is requested
+panel y const x w q --random-effects --matrix-diff --quiet
+matrix H = $hausman
+panel y const x z q --random-effects --quiet
+assert(maxc(abs(H - $hausman)) < 1.0e-8)
+
+# and when the panel is unbalanced
+series yu = (obs % 11 == 0) ? NA : y
+compare(yu, x, w, z, q, "--random-effects")
+compare(yu, x, w, z, q, "--random-effects --unbalanced")
+compare(yu, x, w, z, q, "--random-effects --nerlove")
+
+# and the panspec tests agree
+ols y const x w q --quiet
+panspec --quiet
+matrix T = $test
+ols y const x z q --quiet
+panspec --quiet
+assert(maxc(abs(T - $test)) < 1.0e-8)
+ols y const x w q --quiet
+panspec --quiet --matrix-diff
+assert(maxc(abs(T - $test)) < 1.0e-8)
+
+# Given a regressor which is collinear with the time dummies within
+# units, then a time dummy is dropped from the within regression,
+# but the results agree with those using its time-invariant part
+series cohort = $unit % 4
+series age = cohort + time
+panel y const age x --random-effects --time-dummies --quiet
+matrix u1 = {$uhat}
+matrix H1 = $hausman
+scalar s1 = $sigma
+panel y const cohort x --random-effects --time-dummies --quiet
+assert(maxc(abs(u1 - {$uhat})) < 1.0e-8)
+assert(maxc(abs(H1 - $hausman)) < 1.0e-8)
+assert(abs(s1 - $sigma) < 1.0e-8)
+
+# The fixed-effects estimator still rejects such a specification
+catch panel y const x w q --quiet
+assert($error != 0)
+
+print "Successfully finished tests."
+quit

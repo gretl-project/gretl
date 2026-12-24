@@ -2088,7 +2088,14 @@ random_effects_dataset (const DATASET *dset,
            since the de-meaned versions would be perfectly
            collinear with the quasi-demeaned ones.
         */
-        int hmax = pan->vlist[0] - pan->ntdum;
+        const int *plist = pan->pooled->list;
+        int hmax = pan->vlist[0];
+
+        for (i=plist[0]-pan->ntdum+1; i<=plist[0]; i++) {
+            if (in_gretl_list(pan->vlist, plist[i])) {
+                hmax--;
+            }
+        }
 
         for (i=1; i<hmax; i++) {
             if (pan->vlist[i+1] != 0) {
@@ -3504,6 +3511,40 @@ static void verbose_femod_print (MODEL *femod, DATASET *wset,
 
 #endif
 
+/* Some regressors may be time-varying but nonetheless perfectly
+   collinear once the group means are subtracted, in which case
+   they will have been dropped from the within regression. Remove
+   them from pan->vlist too, so that it matches the coefficients
+   in @femod. Note that series k >= 1 in the within dataset
+   corresponds to the k-th non-constant term in pan->vlist.
+*/
+
+static void prune_varying_list (panelmod_t *pan, const MODEL *femod)
+{
+    int i, k = 0;
+
+    for (i=1; i<=pan->vlist[0]; i++) {
+        if (pan->vlist[i] != 0 && ++k > 1 &&
+            !in_gretl_list(femod->list, k)) {
+            gretl_list_delete_at_pos(pan->vlist, i--);
+        }
+    }
+
+    if (pan->opt & OPT_M) {
+        /* The within coefficients are then not comparable with their
+           random-effects counterparts, so we can't do the matrix
+           version of the Hausman test: use the regression version.
+        */
+        gretl_matrix_free(pan->bdiff);
+        gretl_matrix_free(pan->Sigma);
+        pan->bdiff = pan->Sigma = NULL;
+        pan->dfH = 0;
+        pan->opt &= ~OPT_M;
+        gretl_warnmsg_set(_("Within-group collinearity: using the regression "
+                            "form of the Hausman test"));
+    }
+}
+
 /* Estimate the fixed-effects model using a parallel dataset
    with the group means subtracted from all variables.
 */
@@ -3564,6 +3605,9 @@ fixed_effects_model (panelmod_t *pan, DATASET *dset, PRN *prn)
     } else if ((pan->opt & OPT_F) && femod.list[0] < felist[0]) {
         femod.errcode = E_SINGULAR;
     } else {
+        if (femod.list[0] < felist[0]) {
+            prune_varying_list(pan, &femod);
+        }
         if (!(pan->opt & OPT_N)) {
             /* we estimated a bunch of group means, and have to
                subtract degrees of freedom */
@@ -5027,8 +5071,6 @@ MODEL real_panel_model (const int *list, DATASET *dset,
     printmodel(&mod, dset, OPT_NONE, prn);
 #endif
 
-    free(olslist);
-
 #if PDEBUG
     if (pan_opt & OPT_F) {
         fprintf(stderr, "\n*** Doing fixed effects\n");
@@ -5136,6 +5178,8 @@ MODEL real_panel_model (const int *list, DATASET *dset,
     }
 
  bailout:
+
+    free(olslist);
 
     if (!err) {
         if ((pan_opt & (OPT_F | OPT_U)) && mod.missmask != NULL) {
