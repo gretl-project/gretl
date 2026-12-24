@@ -1804,16 +1804,6 @@ make_restriction_mask (int mode, const char *s,
     char *mask = NULL;
     int sn = 0, err = 0;
 
-    if (mode == SUBSAMPLE_DROP_MISSING || mode == SUBSAMPLE_DROP_EMPTY) {
-	/* It's OK if @list is NULL -- in which case we check (almost)
-	   all series -- but not OK if it's non-NULL but empty.
-	*/
-	if (list != NULL && list[0] == 0) {
-	    gretl_errmsg_set(_("Invalid (empty) list in smpl"));
-	    return E_INVARG;
-	}
-    }
-
     if (needs_string_arg(mode) && (s == NULL || *s == '\0')) {
 	return E_ARGS;
     }
@@ -1964,11 +1954,11 @@ static void finalize_panel_subset (DATASET *subset,
 /* This is also used elsewhere:
 
    in gui2/session.c, when re-establishing a previously sub-sampled data
-   state on reopening a saved session
+   state on reopening a saved session.
 
    in gretl_func.c, on exit from a user function when the dataset was
    sub-sampled on entry to the function (and we need to re-establish the
-   original sub-sample)
+   original sub-sample).
 */
 
 int
@@ -1983,14 +1973,10 @@ restrict_sample_from_mask (char *mask, DATASET *dset, gretlopt opt)
 	fprintf(stderr, "restrict_sample_from_mask: attempting to restrict "
 		"an auxiliary data\n");
 	return E_DATA;
-    }
-
-    if (mask == RESAMPLED) {
+    } else if (mask == RESAMPLED) {
 	fprintf(stderr, "restrict_sample_from_mask: got RESAMPLED!\n");
 	return E_DATA;
-    }
-
-    if (rebalance && !dataset_is_panel(dset)) {
+    } else if (rebalance && !dataset_is_panel(dset)) {
 	gretl_errmsg_set(_("--balanced option is invalid: the (full) "
 			   "dataset is not a panel"));
 	return E_BADOPT;
@@ -2328,9 +2314,9 @@ static int check_restrict_options (gretlopt opt, const char *param,
     }
 
     /* The --contiguous option (OPT_C) is compatible only with
-       --no-missing (which is implied) and --permanent */
+       --no-missing (which is implied), --permanent and --quiet */
     if (opt & OPT_C) {
-	if ((opt & ~(OPT_C | OPT_M | OPT_T)) != OPT_NONE) {
+	if ((opt & ~(OPT_C | OPT_M | OPT_T | OPT_Q)) != OPT_NONE) {
 	    return E_BADOPT;
 	}
     }
@@ -2487,14 +2473,24 @@ static int real_restrict_sample (const char *param,
     err = check_restrict_options(opt, param, list, &replace);
 
     /* If an empty list (as opposed to NULL) is given in conjunction
-       with --no-missing or --no-all-missing that means the smpl
-       command is a no-op */
-    if ((opt & (OPT_M | OPT_A)) && list != NULL && list[0] == 0) {
-	if (gretl_messages_on()) {
+       with --no-missing, --no-all-missing or --contiguous (which
+       implies --no-missing), no observations are to be dropped. In
+       that case the smpl command is a no-op, unless --replace is
+       given, in which case we just discard any existing restriction.
+    */
+    if (!err && (opt & (OPT_M | OPT_A | OPT_C)) &&
+	list != NULL && list[0] == 0) {
+	if (replace) {
+	    err = restore_full_sample(dset, state);
+	    if (!err && gretl_function_depth() == 0) {
+		dataset_clear_sample_record(dset);
+	    }
+	}
+	if (!err && gretl_messages_on() && !(opt & OPT_Q)) {
 	    pputs(prn, _("No observations were dropped!"));
 	    pputc(prn, '\n');
 	}
-	return 0;
+	return err;
     }
 
     /* take a closer look at the --permanent option */
