@@ -1,0 +1,61 @@
+set verbose off
+set assert stop
+
+# Given an existing restriction and an empty list
+nulldata 10
+series x = obs
+list L = null
+
+# When applying options that test the list for missing values
+# Then nothing is dropped and the restriction is retained
+smpl x > 3 --restrict
+smpl L --no-missing
+assert($nobs == 7)
+smpl L --no-all-missing
+assert($nobs == 7)
+smpl L --contiguous
+assert($nobs == 7)
+
+# Given a series with a missing value, then --contiguous
+# with an empty list does not treat it as "all series"
+series y = obs == 5 ? NA : obs
+smpl L --contiguous
+assert($nobs == 7)
+
+# When --replace is given, the existing restriction is discarded
+smpl L --no-missing --replace
+assert($nobs == 10)
+smpl 2 6
+smpl L --no-all-missing --replace
+assert($nobs == 10)
+smpl x % 2 == 0 --restrict
+smpl L --no-missing --replace
+assert($nobs == 10)
+
+# Given a caller's restriction, then --replace within a
+# function goes back to that restriction, not beyond it
+function void check_replace (series x)
+    list L = null
+    smpl x > 5 --restrict
+    smpl L --no-missing --replace
+    assert($nobs == 7)
+end function
+
+smpl x > 3 --restrict
+check_replace(x)
+assert($nobs == 7)
+smpl full
+smpl 4 10
+check_replace(x)
+assert($nobs == 7)
+
+# Incompatible options are still rejected
+smpl full
+catch smpl L --no-missing --dummy
+assert($error != 0)
+
+# --quiet is accepted along with --contiguous
+smpl full
+series z = obs == 1 ? NA : obs
+smpl z --contiguous --quiet
+assert($nobs == 9)
