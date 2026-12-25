@@ -990,8 +990,8 @@ static void printline (const char *s)
 
 static int maybe_abort_open (ExecState *s)
 {
-    if (data_status && !batch) {
-        char response[3];
+    if (data_status && !batch && !runit) {
+        char response[8];
 
         fprintf(stderr, _("Opening a new data file closes the "
                           "present one.  Proceed? (y/n) "));
