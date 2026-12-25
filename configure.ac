@@ -48,7 +48,6 @@ build_editor="no"
 use_lucida="no"
 build_po="no"
 have_readline="no"
-new_readline="no"
 have_zlib="no"
 gtk_version="none"
 use_xdg="yes"
@@ -276,16 +275,6 @@ AC_ARG_WITH(gmake,
 )
 AC_SUBST(MAKE)
 
-AC_ARG_WITH(readline,
-[  --with-readline        Use readline library [[default=auto]]],
-if test "x${withval}" = "xno"
-then
-  try_readline=no
-else
-  try_readline=yes
-fi,
-try_readline=yes)
-
 AC_ARG_WITH(gsf,
 [  --with-gsf             Use libgsf [[default=auto]]],
 if test "x${withval}" = "xno"
@@ -447,16 +436,10 @@ dnl
 if test "x$CROSS_READLINE_LIBS" != x ; then
    READLINE_LIBS="$CROSS_READLINE_LIBS"
    have_readline=yes
-   AC_DEFINE(HAVE_READLINE)
-   AC_DEFINE(NEW_READLINE)
    AC_SUBST(READLINE_CFLAGS)
    AC_SUBST(READLINE_LIBS)
-elif test "$try_readline" = "yes" ; then
+else
    AM_PATH_READLINE(have_readline="yes", have_readline="no")
-   if test "$have_readline" = "no" ; then
-     READLINE_LIBS=""
-     READLINE_CFLAGS=""
-   fi
 fi
 
 dnl
@@ -1149,43 +1132,49 @@ AC_OUTPUT
 if test "${have_zlib}" = "no" ; then
 echo "
 Please install zlib (compression library) and then reconfigure gretl.
-zlib is available via http://www.info-zip.org/pub/infozip/zlib/
+zlib is available via https://zlib.net/
+"
+
+elif test "${have_readline}" = "no" ; then
+echo "
+Please install libreadline and then reconfigure gretl.
+libreadline can be found at https://tiswww.case.edu/php/chet/readline/rltop.html
 "
 
 elif test x"${XML_LIBS}" = x ; then
 echo "
 Please install libxml2 and then reconfigure gretl.
-libxml2 is available from http://xmlsoft.org/
+libxml2 is available from https://gitlab.gnome.org/GNOME/libxml2
 "
 
 elif test "${have_lapack}" = "no" ; then
 echo "
 Please install lapack and then reconfigure gretl.
-Lapack is available from http://www.netlib.org/lapack/
+Lapack is available from https://netlib.org/lapack/
 "
 
 elif test "${have_fftw3}" = "no" ; then
 echo "
 Please install fftw3 and then reconfigure gretl.
-fftw3 is available from http://www.fftw.org/
+fftw3 is available from https://www.fftw.org/
 "
 
 elif test "${gmp_fail}" = "yes" ; then
 echo "
 Please install GMP and then reconfigure gretl.
-GMP is available from http://gmplib.org/
+GMP is available from https://gmplib.org/
 "
 
 elif test "${mpfr_fail}" = "yes" ; then
 echo "
 Please install MPFR and then reconfigure gretl.
-MPFR is available from http://www.mpfr.org/
+MPFR is available from https://www.mpfr.org/
 "
 
 elif test "${have_curl}" = "no" ; then
 echo "
 Please install libcurl and then reconfigure gretl.
-libcurl is available from http://curl.haxx.se/libcurl/
+libcurl is available from https://curl.se/libcurl/
 "
 
 elif test "${have_glib2}" = "no" ; then
@@ -1203,7 +1192,7 @@ gtksourceview-2.0 is available from http://www.gnome.org/
 elif test "${gtk_version}" = "3.0" && test "${have_sourceview}" = "no" ; then
 echo "
 Please install gtksourceview 3.0 or 4 and then reconfigure gretl.
-gtksourceview is available from http://www.gnome.org/
+gtksourceview is available from http://www.gtk.org/
 "
 
 elif test "${darwin_build}" = "yes" && test "${mac_native}" = "no" ; then

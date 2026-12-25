@@ -879,7 +879,6 @@ enable_gnuplot_3d
 enable_www
 with_lucida
 with_gmake
-with_readline
 with_gsf
 with_x_12_arima
 with_tramo_seats
@@ -1613,7 +1612,6 @@ Optional Packages:
   --without-libintl-prefix     don't search for libintl in includedir and libdir
   --with-lucida           Use Lucida fonts for manual [git only]
   --with-gmake            Use GNU make explicitly [default=no]
-  --with-readline        Use readline library [default=auto]
   --with-gsf             Use libgsf [default=auto]
   --with-x-12-arima      include X-12-ARIMA support [default=yes]
   --with-tramo-seats     include TRAMO/SEATS support [default=yes]
@@ -3396,7 +3394,6 @@ build_editor="no"
 use_lucida="no"
 build_po="no"
 have_readline="no"
-new_readline="no"
 have_zlib="no"
 gtk_version="none"
 use_xdg="yes"
@@ -8047,22 +8044,6 @@ then :
   esac
 fi
 
-
-
-
-# Check whether --with-readline was given.
-if test ${with_readline+y}
-then :
-  withval=$with_readline; if test "x${withval}" = "xno"
-then
-  try_readline=no
-else
-  try_readline=yes
-fi
-else case e in #(
-  e) try_readline=yes ;;
-esac
-fi
 
 
 
@@ -18296,13 +18277,9 @@ fi
 if test "x$CROSS_READLINE_LIBS" != x ; then
    READLINE_LIBS="$CROSS_READLINE_LIBS"
    have_readline=yes
-   printf '%s\n' "#define HAVE_READLINE 1" >>confdefs.h
-
-   printf '%s\n' "#define NEW_READLINE 1" >>confdefs.h
 
 
-
-elif test "$try_readline" = "yes" ; then
+else
    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for $CC options to detect undeclared functions" >&5
 printf %s "checking for $CC options to detect undeclared functions... " >&6; }
 if test ${ac_cv_c_undeclared_builtin_options+y}
@@ -18743,10 +18720,6 @@ fi
   CFLAGS="$ac_save_CFLAGS"
   LIBS="$ac_save_LIBS"
 
-   if test "$have_readline" = "no" ; then
-     READLINE_LIBS=""
-     READLINE_CFLAGS=""
-   fi
 fi
 
 ac_ext=cpp
@@ -28316,43 +28289,49 @@ fi
 if test "${have_zlib}" = "no" ; then
 echo "
 Please install zlib (compression library) and then reconfigure gretl.
-zlib is available via http://www.info-zip.org/pub/infozip/zlib/
+zlib is available via https://zlib.net/
+"
+
+elif test "${have_readline}" = "no" ; then
+echo "
+Please install libreadline and then reconfigure gretl.
+libreadline can be found at https://tiswww.case.edu/php/chet/readline/rltop.html
 "
 
 elif test x"${XML_LIBS}" = x ; then
 echo "
 Please install libxml2 and then reconfigure gretl.
-libxml2 is available from http://xmlsoft.org/
+libxml2 is available from https://gitlab.gnome.org/GNOME/libxml2
 "
 
 elif test "${have_lapack}" = "no" ; then
 echo "
 Please install lapack and then reconfigure gretl.
-Lapack is available from http://www.netlib.org/lapack/
+Lapack is available from https://netlib.org/lapack/
 "
 
 elif test "${have_fftw3}" = "no" ; then
 echo "
 Please install fftw3 and then reconfigure gretl.
-fftw3 is available from http://www.fftw.org/
+fftw3 is available from https://www.fftw.org/
 "
 
 elif test "${gmp_fail}" = "yes" ; then
 echo "
 Please install GMP and then reconfigure gretl.
-GMP is available from http://gmplib.org/
+GMP is available from https://gmplib.org/
 "
 
 elif test "${mpfr_fail}" = "yes" ; then
 echo "
 Please install MPFR and then reconfigure gretl.
-MPFR is available from http://www.mpfr.org/
+MPFR is available from https://www.mpfr.org/
 "
 
 elif test "${have_curl}" = "no" ; then
 echo "
 Please install libcurl and then reconfigure gretl.
-libcurl is available from http://curl.haxx.se/libcurl/
+libcurl is available from https://curl.se/libcurl/
 "
 
 elif test "${have_glib2}" = "no" ; then
@@ -28370,7 +28349,7 @@ gtksourceview-2.0 is available from http://www.gnome.org/
 elif test "${gtk_version}" = "3.0" && test "${have_sourceview}" = "no" ; then
 echo "
 Please install gtksourceview 3.0 or 4 and then reconfigure gretl.
-gtksourceview is available from http://www.gnome.org/
+gtksourceview is available from http://www.gtk.org/
 "
 
 elif test "${darwin_build}" = "yes" && test "${mac_native}" = "no" ; then
