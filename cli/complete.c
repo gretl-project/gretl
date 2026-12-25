@@ -75,17 +75,11 @@ static char **gretl_completion (char *text, int start, int end)
     /* If this word is at the start of the line, then it is a command
        to complete.  Otherwise it is the name of a variable.
     */
-#ifdef NEW_READLINE 
     if (start == 0) {
 	matches = 
 	    rl_completion_matches(text, 
 				  (rl_compentry_func_t *) command_generator);
     }
-#else
-    if (start == 0) {
-	matches = completion_matches(text, command_generator);
-    }
-#endif
 
     return matches;
 }

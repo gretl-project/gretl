@@ -44,6 +44,7 @@
 
 #ifdef WIN32
 # include "gretl_win32.h"
+# include <io.h>
 #else
 # include <sys/stat.h>
 # include <sys/types.h>
@@ -51,12 +52,11 @@
 # include <unistd.h>
 #endif
 
-#ifdef HAVE_READLINE
 # include <readline/readline.h>
 /* readline functions from complete.c */
 extern char *rl_gets (char **line_read, const char *prompt);
 extern void initialize_readline (void);
-#endif /* HAVE_READLINE */
+static int use_readline;
 
 #define ENDRUN (NC + 1)
 #define RUNLOOP (NC + 2)
@@ -404,23 +404,22 @@ static int get_interactive_line (void *p)
     const char *prompt = get_prompt(s);
     int err = 0;
 
-#ifdef HAVE_READLINE
-    rl_gets(&line_read, prompt);
-
-    if (line_read == NULL) {
-        strcpy(s->line, "quit");
-    } else if (strlen(line_read) > MAXLINE - 2) {
-        err = E_TOOLONG;
+    if (use_readline) {
+	rl_gets(&line_read, prompt);
+	if (line_read == NULL) {
+	    strcpy(s->line, "quit");
+	} else if (strlen(line_read) > MAXLINE - 2) {
+	    err = E_TOOLONG;
+	} else {
+	    *s->line = '\0';
+	    strncat(s->line, line_read, MAXLINE - 2);
+	    strcat(s->line, "\n");
+	}
     } else {
-        *s->line = '\0';
-        strncat(s->line, line_read, MAXLINE - 2);
-        strcat(s->line, "\n");
+	printf("%s", prompt);
+	fflush(stdout);
+	file_get_line(s, NULL);
     }
-#else
-    printf("%s", prompt);
-    fflush(stdout);
-    file_get_line(s, NULL);
-#endif
 
     return err;
 }
@@ -457,18 +456,21 @@ static int maybe_get_input_line_continuation (char *line)
         *tmp = '\0';
 
         if (batch || runit) {
-            char *test = fgets(tmp, MAXLINE, fb);
-
-            if (test == NULL) {
+            if (fgets(tmp, MAXLINE, fb) == NULL) {
                 break;
             }
-        } else {
-#ifdef HAVE_READLINE
+        } else if (use_readline) {
             rl_gets(&line_read, "> ");
-            strcpy(tmp, line_read);
-#else
+	    if (line_read == NULL) {
+		break;
+	    } else if (strlen(line_read) >= sizeof tmp) {
+		err = E_TOOLONG;
+		break;
+	    } else {
+		strcpy(tmp, line_read);
+	    }
+	} else {
             fgets(tmp, MAXLINE, stdin);
-#endif
         }
 
         if (*tmp != '\0') {
@@ -565,7 +567,6 @@ static void console_use_utf8 (void)
 
 static int xout;
 
-#ifdef HAVE_RL_DONE
 static int ctrl_x (int count, int key)
 {
     xout = 1;
@@ -573,7 +574,6 @@ static int ctrl_x (int count, int key)
     puts("exit");
     return 0;
 }
-#endif
 
 static void handle_datafile (char *filearg, char *runfile,
                              DATASET *dset, PRN *prn,
@@ -678,15 +678,18 @@ int main (int argc, char *argv[])
     win32_get_args(&argc, &argv);
     console_use_utf8();
     win32_set_gretldir();
+    use_readline = _isatty(_fileno(stdin)) && _isatty(_fileno(stdout));
+#else
+    use_readline = isatty(fileno(stdin)) && isatty(fileno(stdout));
 #endif
 
 #ifdef ENABLE_NLS
     nls_init();
 #endif
 
-#ifdef HAVE_RL_DONE
-    rl_bind_key(0x18, ctrl_x);
-#endif
+    if (use_readline) {
+	rl_bind_key(0x18, ctrl_x);
+    }
 
     dset = datainfo_new();
     if (dset == NULL) {
@@ -847,9 +850,10 @@ int main (int argc, char *argv[])
         write_my_pid();
     }
 
-#ifdef HAVE_READLINE
-    initialize_readline();
-#endif
+
+    if (use_readline && !batch) {
+	initialize_readline();
+    }
 
     if (batch || runit) {
         /* re-initialize: will be incremented by "run" cmd */
