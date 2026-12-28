@@ -1,4 +1,6 @@
 version 2026e, in progress
+- new function listinfo(): detect dummies, squares and
+  interaction terms in a list of regressors
 - "fcast"command with --recursive option: produce standard
   errors and speed up calculation by using recursive OLS
 - hpfilt() function: switch to the recommendation of Ravn and
@@ -36,8 +38,10 @@ version 2026e, in progress
 - Fix bug in gretl_edit: spurious "maximum length of command
   line exceeded" message when doing "(Re-)load functions" and
   the current script lacks a terminating newline.
+- Fix some errors in built-in statistical tables (bug #350)
 - Internal: factor out plot-script-to-C-struct code from
   gpt_control.c and add to libgretl API as plotspec_read_file()
+- gretlcli: make libreadline an unconditional dependency
 
 2026-10-29 version 2026d
 - Fix bug: potential crash when forecasting based on a
