@@ -39,6 +39,16 @@ version 2026e, in progress
   line exceeded" message when doing "(Re-)load functions" and
   the current script lacks a terminating newline.
 - Fix some errors in built-in statistical tables (bug #350)
+- tdisagg() function: much faster, in particular for the
+  chow-lin-mle, chow-lin-ssr and Denton methods
+- Fix bugs in tdisagg(): with aggregation type "avg" the
+  results from denton-afd were wrong, and for the Chow-Lin
+  methods and fernandez the reported coefficients, standard
+  errors and SSR were not correctly scaled (though the final
+  series was OK); the default chow-lin method could fail with
+  highly persistent data; chow-lin-mle could give an error or
+  wrong results when processing several series at once; and
+  the "plot" option could crash or show the wrong dates
 - Internal: factor out plot-script-to-C-struct code from
   gpt_control.c and add to libgretl API as plotspec_read_file()
 - gretlcli: make libreadline an unconditional dependency

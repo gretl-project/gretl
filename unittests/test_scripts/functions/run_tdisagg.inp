@@ -1,0 +1,184 @@
+/* Unit tests for tdisagg() */
+set verbose off
+clear
+set assert stop
+
+function matrix aggregate_hf (const matrix y, int s, const string aggtype)
+    /* Aggregate a high-frequency column vector to low frequency */
+    matrix M = mshape(y, s, rows(y)/s)
+
+    if aggtype == "sum"
+        return sumc(M)'
+    elif aggtype == "avg"
+        return meanc(M)'
+    elif aggtype == "last"
+        return M[s,]'
+    else
+        return M[1,]'
+    endif
+end function
+
+
+function matrix make_indicator (int n)
+    return 50 + cum(0.5 + mnormal(n, 1))
+end function
+
+
+function scalar maxdiff (const matrix a, const matrix b)
+    return max(abs(a - b))
+end function
+
+
+function void test_benchmark_constraint (void)
+    print "Start testing that results respect the low-frequency data."
+
+    # Given
+    scalar N = 30
+    scalar s = 4
+    scalar extra = 2
+    matrix X = make_indicator(N*s + extra)
+    matrix y = 10 + 2 * X[1:N*s] + filter(2*mnormal(N*s, 1), 1, 0.8)
+    strings methods = defarray("chow-lin", "chow-lin-mle", "chow-lin-ssr", \
+      "fernandez", "denton-pfd", "denton-afd")
+    strings aggtypes = defarray("sum", "avg", "last", "first")
+
+    loop foreach i aggtypes
+        loop foreach j methods
+            # When
+            matrix y0 = aggregate_hf(y, s, aggtypes[i])
+            bundle opts = _(aggtype = aggtypes[i], method = methods[j])
+            matrix h = tdisagg(y0, X, s, opts)
+
+            # Then
+            assert(rows(h) == N*s + extra)
+            assert(maxdiff(aggregate_hf(h[1:N*s], s, aggtypes[i]), y0) < 1.0e-8)
+        endloop
+    endloop
+end function
+
+
+function void test_avg_matches_sum (void)
+    /* Disaggregating y0 by average should be the same as
+       disaggregating s*y0 by sum. We fix rho for chow-lin, so that
+       the comparison doesn't depend on optimizer tolerance. */
+    print "Start testing consistency of 'avg' and 'sum'."
+
+    # Given
+    scalar N = 30
+    scalar s = 4
+    matrix X = make_indicator(N*s)
+    matrix y = 10 + 2 * X + filter(2*mnormal(N*s, 1), 1, 0.8)
+    matrix y0 = aggregate_hf(y, s, "avg")
+    strings methods = defarray("chow-lin", "fernandez", "denton-pfd", "denton-afd")
+
+    loop foreach j methods
+        # When
+        bundle r_avg = null
+        bundle r_sum = null
+        bundle opts = _(method = methods[j], rho = 0.7, aggtype = "avg")
+        matrix h_avg = tdisagg(y0, X, s, opts, r_avg)
+        opts.aggtype = "sum"
+        matrix h_sum = tdisagg(s*y0, X, s, opts, r_sum)
+
+        # Then
+        assert(maxdiff(h_avg, h_sum) < 1.0e-8)
+        if inbundle(r_avg, "coeff")
+            assert(maxdiff(r_avg.coeff ./ r_sum.coeff, 1) < 1.0e-8)
+            assert(maxdiff(r_avg.stderr ./ r_sum.stderr, 1) < 1.0e-8)
+            assert(abs(r_avg.SSR / r_sum.SSR - 1) < 1.0e-8)
+        endif
+    endloop
+end function
+
+
+function void test_denton_bordered_matrix (void)
+    /* Check against the direct solution via the bordered matrix
+       in Di Fonzo and Marini (2012), equation 4. */
+    print "Start testing Denton against the direct solution."
+
+    # Given
+    scalar N = 10
+    scalar s = 3
+    scalar n = N*s + 2
+    matrix p = make_indicator(n)
+    matrix y0 = 3 * aggregate_hf(p[1:N*s], s, "sum") + 5 * mnormal(N, 1)
+    matrix D = (-I(n-1) ~ zeros(n-1, 1)) + (zeros(n-1, 1) ~ I(n-1))
+    matrix DD = D'D
+    matrix J = (I(N) ** ones(1, s)) ~ zeros(N, 2)
+    matrix JP = J .* p'
+
+    # When
+    matrix pfd = tdisagg(y0, p, s, _(method = "denton-pfd"))
+    matrix afd = tdisagg(y0, p, s, _(method = "denton-afd"))
+    matrix z = inv((DD ~ JP') | (JP ~ zeros(N, N))) * (zeros(n, 1) | y0)
+    matrix pfd_expected = p .* z[1:n]
+    z = inv((DD ~ J') | (J ~ zeros(N, N))) * (DD*p | y0)
+    matrix afd_expected = z[1:n]
+
+    # Then
+    assert(maxdiff(pfd, pfd_expected) < 1.0e-7)
+    assert(maxdiff(afd, afd_expected) < 1.0e-7)
+end function
+
+
+function void test_persistent_data (void)
+    /* The default method used to fail with "no convergence" for many
+       series of this sort. */
+    print "Start testing chow-lin with highly persistent data."
+
+    loop i = 1..100
+        # Given
+        matrix y0 = 100 + cum(0.5 + mnormal(60, 1))
+
+        # When
+        bundle res = null
+        catch matrix h = tdisagg(y0, null, 4, null, res)
+        scalar err = $error
+
+        # Then
+        assert(err == 0)
+        assert(res.rho <= 0.999)
+    endloop
+end function
+
+
+function void test_batch_matches_single (void)
+    /* Truncation of rho to zero for one column of Y used to
+       spoil the results for subsequent columns. */
+    print "Start testing batch processing with truncation of rho."
+
+    # Given
+    scalar N = 40
+    scalar s = 4
+    strings methods = defarray("chow-lin", "chow-lin-mle", "chow-lin-ssr")
+
+    loop i = 1..10
+        matrix X = make_indicator(N*s)
+        matrix XL = aggregate_hf(X, s, "sum")
+        matrix y1 = 10 + 2*XL + 5*filter(mnormal(N, 1), 1, -0.8)
+        matrix y2 = 10 + 2*XL + 5*filter(mnormal(N, 1), 1, 0.7)
+
+        loop foreach j methods
+            # When
+            bundle opts = _(method = methods[j])
+            matrix h2 = tdisagg(y2, X, s, opts)
+            catch matrix B = tdisagg(y1 ~ y2, X, s, opts)
+            scalar err = $error
+
+            # Then
+            assert(err == 0)
+            assert(maxdiff(B[,2], h2) < 1.0e-6)
+        endloop
+    endloop
+end function
+
+
+set seed 20261228
+test_benchmark_constraint()
+test_avg_matches_sum()
+test_denton_bordered_matrix()
+test_persistent_data()
+test_batch_matches_single()
+
+print "Succesfully finished tests."
+quit

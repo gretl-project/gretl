@@ -69,8 +69,8 @@ struct gls_info {
     gretl_matrix *Tmp2;
     gretl_matrix *b;
     gretl_matrix *u;
-    gretl_matrix *Wcpy;
     gretl_matrix *se;
+    double *acov;
     int s, det, agg;
     int method;
     CLflags flags;
@@ -367,36 +367,88 @@ static void make_CVC (gretl_matrix *W, const gretl_matrix *VC,
     }
 }
 
-/* Build VC' without storing V or C as such */
+/* Each element of VC' depends only on the displacement, d, between
+   its (high-frequency) row and the start of the low-frequency period
+   represented by its column. Here we fill @f with the values for
+   d = -s*(N-1), ..., s*N-1: from this array we can obtain both VC'
+   and CVC' without further calculation of powers of @a.
+*/
 
-static void make_VC (gretl_matrix *VC, int N,
-		     int s, double a, int agg)
+static int make_acov (double *f, int N, int s, double a, int agg)
 {
-    int sN = s*N;
-    int i, j, k;
+    int d0 = s * (N-1);
+    int n = d0 + s*N;
+    double *apow;
+    int d, i, k;
 
-    if (agg >= AGG_EOP) {
-	k = agg == AGG_SOP ? 0 : s-1;
-	for (j=0; j<N; j++) {
-	    for (i=0; i<sN; i++) {
-		gretl_matrix_set(VC, i, j, pow(a, abs(k-i)));
-	    }
-	    k += s;
-	}
-    } else {
-	double vij;
-	int kk = 0;
+    /* the greatest power required is s*N + s - 2 */
+    apow = malloc(s*(N+1) * sizeof *apow);
+    if (apow == NULL) {
+	return E_ALLOC;
+    }
 
-	for (j=0; j<N; j++) {
-	    for (i=0; i<sN; i++) {
-		vij = 0;
-		for (k=0; k<s; k++) {
-		    vij += pow(a, abs(kk+k-i));
-		}
-		gretl_matrix_set(VC, i, j, vij);
+    apow[0] = 1.0;
+    for (i=1; i<s*(N+1); i++) {
+	apow[i] = apow[i-1] * a;
+    }
+
+    for (i=0; i<n; i++) {
+	d = i - d0;
+	if (agg >= AGG_EOP) {
+	    k = agg == AGG_SOP ? 0 : s-1;
+	    f[i] = apow[abs(k-d)];
+	} else {
+	    f[i] = 0.0;
+	    for (k=0; k<s; k++) {
+		f[i] += apow[abs(k-d)];
 	    }
-	    kk += s;
 	}
+    }
+
+    free(apow);
+
+    return 0;
+}
+
+/* Build VC' using the array computed by make_acov() */
+
+static void make_VC (gretl_matrix *VC, const double *f, int s)
+{
+    int j, N = VC->cols;
+    int sN = VC->rows;
+
+    for (j=0; j<N; j++) {
+	memcpy(VC->val + j*sN, f + s*(N-1-j), sN * sizeof *f);
+    }
+}
+
+/* Build W = CVC', a Toeplitz matrix, using the array computed
+   by make_acov()
+*/
+
+static void make_toeplitz_W (gretl_matrix *W, const double *f,
+			     int s, int agg)
+{
+    int N = W->rows;
+    double wh;
+    int h, j, k;
+
+    f += s * (N-1); /* zero displacement */
+
+    for (h=0; h<N; h++) {
+	if (agg >= AGG_EOP) {
+	    wh = f[agg == AGG_SOP ? 0 : s-1];
+	} else {
+	    wh = 0.0;
+	    for (k=0; k<s; k++) {
+		wh += f[k];
+	    }
+	}
+	for (j=0; j<N-h; j++) {
+	    gretl_matrix_set(W, j+h, j, wh);
+	    gretl_matrix_set(W, j, j+h, wh);
+	}
+	f += s;
     }
 }
 
@@ -564,13 +616,14 @@ static double cl_gls_calc (const double *rho, void *data)
 {
     struct gls_info *G = data;
     double a = *rho;
-    double ldet, crit;
+    double crit, ldet = 0;
     double SSR = NADBL;
     int N = G->y0->rows;
     int err = 0;
 
     if (G->method == R_UROOT) {
 	make_alt_VC(G->VC, G->s, G->agg, G->method);
+	make_CVC(G->W, G->VC, G->s, G->agg);
     } else {
 	if (!(G->flags & CL_TRUNC)) {
 	    /* if we're on a second pass after truncation
@@ -587,19 +640,18 @@ static double cl_gls_calc (const double *rho, void *data)
 	    }
 #endif
 	}
-	make_VC(G->VC, N, G->s, a, G->agg);
+	err = make_acov(G->acov, N, G->s, a, G->agg);
+	if (err) {
+	    G->lnl = NADBL;
+	    return NADBL;
+	}
+	make_toeplitz_W(G->W, G->acov, G->s, G->agg);
     }
 
-    make_CVC(G->W, G->VC, G->s, G->agg);
     if ((G->flags & CL_NETVCV) && a > 0) {
 	gretl_matrix_multiply_by_scalar(G->W, 1/(1.0-a*a));
     }
-    if (G->Wcpy == NULL) {
-	G->Wcpy = gretl_matrix_copy(G->W);
-    } else {
-	gretl_matrix_copy_values(G->Wcpy, G->W);
-    }
-    err = gretl_invert_symmetric_matrix(G->W);
+    err = gretl_invert_symmetric_matrix2(G->W, &ldet);
 
     if (!err) {
 	gretl_matrix_qform(G->CX, GRETL_MOD_TRANSPOSE,
@@ -620,8 +672,6 @@ static double cl_gls_calc (const double *rho, void *data)
 	gretl_matrix_multiply_mod(G->CX, GRETL_MOD_NONE,
 				  G->b, GRETL_MOD_NONE,
 				  G->u, GRETL_MOD_DECREMENT);
-
-	ldet = gretl_matrix_log_determinant(G->Wcpy, &err);
     }
 
     if (!err) {
@@ -666,6 +716,10 @@ static int cl_gls_one (double *a, struct gls_info *G)
 	err = E_NOCONV; /* FIXME? */
     } else if (G->flags & CL_SAVE_SE) {
 	add_gls_se(G);
+    }
+
+    if (G->method != R_UROOT && !err) {
+	make_VC(G->VC, G->acov, G->s);
     }
 
     if (G->flags & CL_NETVCV) {
@@ -723,14 +777,29 @@ static int cl_gls_max (double *a, struct gls_info *G, PRN *prn)
 		       NULL, G, NULL, opt, prn);
 	if (!err) {
 	    r = logistic_cdf(lrho);
-	} else if (err == E_NOCONV && lrho < -6) {
-	    /* looks like we're butting up against 0 */
-	    fprintf(stderr, "R_MLE: stopped at lrho = %g\n", lrho);
-	    err = 0;
-	    r = 0;
-	    /* recalculate with rho = 0 */
+	} else if (err == E_NOCONV) {
+	    /* We may be butting up against rho = 0: see if that
+	       is at least as good as the last value reached.
+	    */
+	    double r0 = 0, ll0, ll1;
+
+	    ll1 = cl_gls_calc(&lrho, G);
 	    G->flags |= CL_TRUNC;
-	    cl_gls_calc(&r, G);
+	    ll0 = cl_gls_calc(&r0, G);
+	    if (!na(ll0) && (na(ll1) || ll0 >= ll1)) {
+		r = 0;
+		err = 0;
+	    } else {
+		/* flat likelihood: accept the best value reached */
+		G->flags &= ~CL_TRUNC;
+		if (!na(ll1)) {
+		    r = logistic_cdf(lrho);
+		    err = 0;
+		}
+	    }
+	    if (!err) {
+		gretl_error_clear();
+	    }
 	}
     }
 
@@ -739,8 +808,23 @@ static int cl_gls_max (double *a, struct gls_info *G, PRN *prn)
 	    method_names[G->method], err);
 #endif
 
-    if (!err && (G->flags & CL_SAVE_SE)) {
-	add_gls_se(G);
+    if (!err && !(G->flags & CL_TRUNC)) {
+	/* The optimizer's last function call may not have been at
+	   the optimum: ensure that all the elements of @G are
+	   in sync with the final value of @r.
+	*/
+	double lrho = -log(1/r - 1);
+
+	if (na(cl_gls_calc(&lrho, G))) {
+	    err = E_NOCONV;
+	}
+    }
+
+    if (!err) {
+	make_VC(G->VC, G->acov, G->s);
+	if (G->flags & CL_SAVE_SE) {
+	    add_gls_se(G);
+	}
     }
 
     if (!err) {
@@ -878,7 +962,8 @@ static double acf_1 (struct gls_info *G, PRN *prn)
 	}
     }
 
-    rho = num / den;
+    /* guard against all-zero residuals */
+    rho = den > 0 ? num / den : 0;
 
     if (G->flags & CL_SHOWMAX) {
 	pprintf(prn, _("Initial rho from OLS residuals: %g\n"), rho);
@@ -893,6 +978,22 @@ static double acf_1 (struct gls_info *G, PRN *prn)
     }
 
     return rho;
+}
+
+/* When aggregation is by averaging, estimation is carried out as
+   if by summation, and the final series is then multiplied by @s.
+   Here we apply the corresponding scaling to the regression results.
+*/
+
+static void rescale_avg_results (struct gls_info *G)
+{
+    gretl_matrix_multiply_by_scalar(G->b, G->s);
+    if (G->se != NULL) {
+	gretl_matrix_multiply_by_scalar(G->se, G->s);
+    }
+    if (!na(G->SSR)) {
+	G->SSR *= G->s * G->s;
+    }
 }
 
 static int prepare_OLS_stats (struct gls_info *G)
@@ -928,7 +1029,7 @@ static int prepare_OLS_stats (struct gls_info *G)
 	    G->se->val[i] = sqrt(s2 * zii);
 	}
 	G->lnl = -n2 * (1 + LN_2_PI - log(n)) - n2 * log(G->SSR);
-	if (G->agg == AGG_SUM) {
+	if (G->agg < AGG_EOP) {
 	    G->SSR /= G->s;
 	}
     }
@@ -970,9 +1071,14 @@ static int cl_ols (struct gls_info *G,
 	    double bracket[] = {0, RHOMAX};
 	    struct chowlin cl = {G->s, a};
 
-	    err = gretl_fzero(bracket, 1.0e-12,
-			      chow_lin_callback, &cl,
-			      &a, OPT_NONE, prn);
+	    if (chow_lin_callback(RHOMAX, &cl) <= 0) {
+		/* the low-frequency value implies rho >= RHOMAX */
+		a = RHOMAX;
+	    } else {
+		err = gretl_fzero(bracket, 1.0e-12,
+				  chow_lin_callback, &cl,
+				  &a, OPT_NONE, prn);
+	    }
 #if CL_DEBUG
 	    fprintf(stderr, "gretl_fzero: err=%d, a=%g\n", err, a);
 #endif
@@ -999,11 +1105,12 @@ static int cl_ols (struct gls_info *G,
 	multiply_by_VC(y, G, m, 0);
 	gretl_matrix_reuse(G->Tmp1, nx, N);
 
-	if (G->agg == AGG_AVG) {
-	    gretl_matrix_multiply_by_scalar(y, G->s);
-	}
 	if (G->flags & CL_SAVE_SE) {
 	    prepare_OLS_stats(G);
+	}
+	if (G->agg == AGG_AVG) {
+	    gretl_matrix_multiply_by_scalar(y, G->s);
+	    rescale_avg_results(G);
 	}
 	if (G->method == R_MLE || G->method == R_SSR) {
 	    /* don't lie about the method we actually used */
@@ -1156,6 +1263,14 @@ static gretl_matrix *chow_lin_disagg (const gretl_matrix *Y0,
 	return NULL;
     }
 
+    G.acov = malloc(s * (2*N - 1) * sizeof *G.acov);
+    if (G.acov == NULL) {
+	*perr = E_ALLOC;
+	gretl_matrix_block_destroy(B);
+	gretl_matrix_free(Y);
+	return NULL;
+    }
+
     if (!na(rho)) {
 	if (method == R_ACF1) {
 	    method = R_FIXED;
@@ -1188,7 +1303,12 @@ static gretl_matrix *chow_lin_disagg (const gretl_matrix *Y0,
     G.agg = agg;
     G.method = method;
     G.lnl = G.SSR = G.s2 = NADBL;
-    G.Wcpy = G.se = NULL;
+    G.se = NULL;
+
+    if (ny > 1) {
+	/* as documented */
+	verbose = 0;
+    }
 
     /* set some state flags */
     if (verbose) {
@@ -1205,6 +1325,8 @@ static gretl_matrix *chow_lin_disagg (const gretl_matrix *Y0,
 
     for (i=0; i<ny && !err; i++) {
 	a = rho_given ? rho : 0.0;
+	/* don't carry over truncation from a previous column */
+	G.flags &= ~CL_TRUNC;
 
 	if (i > 0) {
 	    /* pick up the current columns for reading and writing */
@@ -1242,12 +1364,13 @@ static gretl_matrix *chow_lin_disagg (const gretl_matrix *Y0,
 	    multiply_by_VC(y, &G, m, a);
 	    gretl_matrix_reuse(G.Tmp1, nx, N);
 
-	    if (prn != NULL && verbose) {
-		show_regression_results(&G, a, 1, prn);
-	    }
-
 	    if (agg == AGG_AVG) {
 		gretl_matrix_multiply_by_scalar(y, s);
+		rescale_avg_results(&G);
+	    }
+
+	    if (prn != NULL && verbose) {
+		show_regression_results(&G, a, 1, prn);
 	    }
 	}
     }
@@ -1263,7 +1386,7 @@ static gretl_matrix *chow_lin_disagg (const gretl_matrix *Y0,
 
     *perr = err;
     gretl_matrix_block_destroy(B);
-    gretl_matrix_free(G.Wcpy);
+    free(G.acov);
     gretl_matrix_free(G.se);
 
     return Y;
@@ -1277,12 +1400,15 @@ static gretl_matrix *chow_lin_disagg (const gretl_matrix *Y0,
    Series to Yearly Benchmarks," Survey Methodology, Vol. 10, 1984,
    pp. 35-49.
 
-   In the proportional case the solution method is based on Tommaso Di
-   Fonzo and Marco Marini, "On the Extrapolation with the Denton
-   Proportional Benchmarking Method", IMF Working Paper WP/12/169,
-   2012. In the additive case, we employ the "soluzione generale" on
-   page 3 of Di Fonzi's 2003 working paper, "Benchmarking de serie
-   storiche economiche. Nota tecnica ed estenioni".
+   The solution is usually stated in terms of a bordered matrix of
+   order (s+1)*N (see for example Tommaso Di Fonzo and Marco Marini,
+   "On the Extrapolation with the Denton Proportional Benchmarking
+   Method", IMF Working Paper WP/12/169, 2012, equation 4). Here we
+   exploit the fact that penalizing the first differences of z, other
+   than the first, is equivalent to treating z as a random walk with
+   free initial value, as in the Fernandez method with just a constant
+   as regressor. In the proportional case z = y/p, and in the additive
+   case z = y - p. So we need invert only an N x N matrix.
 */
 
 static gretl_matrix *denton_fd (const gretl_matrix *Y0,
@@ -1292,128 +1418,115 @@ static gretl_matrix *denton_fd (const gretl_matrix *Y0,
 				DATASET *dset,
 				int *err)
 {
-    gretl_matrix *M;
+    gretl_matrix_block *B;
+    gretl_matrix *VC, *W, *c, *Wc, *r, *Wr;
     gretl_matrix *Y;
-    gretl_matrix *tmp;
-    gretl_matrix *DDp = NULL;
-    gretl_matrix *y0, *y;
-    gretl_matrix my0, my;
-    double pk, mij;
+    const double *y0;
+    double *y, *v;
+    double x, mu, cWc = 0;
     int N = Y0->rows;
     int ny = Y0->cols;
-    int sN = s * N;
-    int m = p->rows - sN;
-    int sNm = sN + m;
-    int dim = sNm + N;
-    int i, j, ii, k = 0;
-    int offset;
+    int sNm = p->rows;
+    int k0 = (agg == AGG_EOP)? s-1 : 0;
+    int nk = (agg >= AGG_EOP)? 1 : s;
+    int i, j, k, ii, t;
 
-    /* we need one big matrix, @M */
-    M = gretl_zero_matrix_new(dim, dim);
-    /* plus some workspace */
-    if (afd) {
-	tmp = gretl_matrix_alloc(dim, 1);
-    } else {
-	tmp = gretl_matrix_alloc(sNm, N);
-    }
-    /* and the return matrix */
     Y = gretl_matrix_alloc(sNm, ny);
-
-    if (M == NULL || tmp == NULL || Y == NULL) {
+    B = gretl_matrix_block_new(&VC, sNm, N,
+			       &W, N, N,
+			       &c, N, 1,
+			       &Wc, N, 1,
+			       &r, N, 1,
+			       &Wr, N, 1,
+			       NULL);
+    if (Y == NULL || B == NULL) {
 	*err = E_ALLOC;
 	goto bailout;
     }
 
-    if (afd) {
-	DDp = gretl_zero_matrix_new(dim, 1);
-	if (DDp == NULL) {
-	    *err = E_ALLOC;
-	    goto bailout;
-	}
-    }
-
-    /* convenience pointers to columns of Y0, Y */
-    y0 = gretl_matrix_init_full(&my0, N, 1, Y0->val);
-    y = gretl_matrix_init_full(&my, sNm, 1, Y->val);
-
-    /* In @M, create (D'D ~ diag(p)*J') | (J*diag(p) ~ 0);
-       see di Fonzo and Marini, equation (4), or in the
-       afd case, (D'D ~ J') | (J ~ 0).
+    /* The matrix C is N x sNm: row j has non-zero elements only in
+       the columns pertaining to low-frequency period j, namely the
+       values of @p in the proportional case or 1s in the additive case.
+       Write C' into VC, then premultiply by inv(D'D), via reverse
+       cumulation followed by forward cumulation.
     */
-
-    /* the upper left portion, D'D */
-    for (i=0; i<sNm; i++) {
-	gretl_matrix_set(M, i, i, (i == 0 || i == sNm-1)? 1 : 2);
-	if (i > 0) {
-	    gretl_matrix_set(M, i, i-1, -1);
+    gretl_matrix_zero(VC);
+    for (j=0; j<N; j++) {
+	v = VC->val + j * sNm;
+	c->val[j] = 0;
+	for (k=0; k<nk; k++) {
+	    t = j*s + k0 + k;
+	    v[t] = afd ? 1 : p->val[t];
+	    c->val[j] += v[t];
 	}
-	if (i < sNm-1) {
-	    gretl_matrix_set(M, i, i+1, -1);
+	for (i=sNm-2; i>=0; i--) {
+	    v[i] += v[i+1];
+	}
+	for (i=1; i<sNm; i++) {
+	    v[i] += v[i-1];
 	}
     }
 
-    /* the bottom and right portions, using @p (or not) */
-    k = offset = (agg == AGG_EOP)? s-1 : 0;
-    for (i=sNm; i<dim; i++) {
-	if (agg >= AGG_EOP) {
-	    pk = afd ? 1 : p->val[k];
-	    gretl_matrix_set(M, i, offset, pk);
-	    gretl_matrix_set(M, offset, i, pk);
-	    k += s;
-	} else {
-	    for (j=offset; j<offset+s; j++) {
-		pk = afd ? 1 : p->val[k];
-		gretl_matrix_set(M, i, j, pk);
-		gretl_matrix_set(M, j, i, pk);
-		k++;
+    /* W = CVC' */
+    for (j=0; j<N; j++) {
+	for (i=j; i<N; i++) {
+	    x = 0;
+	    for (k=0; k<nk; k++) {
+		t = i*s + k0 + k;
+		x += gretl_matrix_get(VC, t, j) * (afd ? 1 : p->val[t]);
 	    }
+	    gretl_matrix_set(W, i, j, x);
+	    gretl_matrix_set(W, j, i, x);
 	}
-	offset += s;
     }
 
-    *err = gretl_invert_symmetric_indef_matrix(M);
+    *err = gretl_invert_symmetric_matrix(W);
+
+    if (!*err) {
+	gretl_matrix_multiply(W, c, Wc);
+	cWc = gretl_vector_dot_product(c, Wc, err);
+    }
 
     for (ii=0; ii<ny && !*err; ii++) {
-	if (ii > 0) {
-	    /* pick up the current columns for reading and writing */
-	    y0->val = Y0->val + ii * N;
-	    y->val = Y->val + ii * sNm;
-	}
-	if (afd) {
-	    /* form (D'Dp | y0) */
-	    DDp->val[0] = p->val[0] - p->val[1];
-	    for (i=1; i<sNm-1; i++) {
-		DDp->val[i] = 2 * p->val[i] - p->val[i-1] - p->val[i+1];
-	    }
-	    DDp->val[sNm-1] = p->val[sNm-1] - p->val[sNm-2];
-	    memcpy(DDp->val + sNm, y0->val, N * sizeof(double));
-	    /* multiply M into (D'Dp | y0) */
-	    gretl_matrix_multiply(M, DDp, tmp);
-	    /* and extract the portion we want */
-	    memcpy(y->val, tmp->val, sNm * sizeof(double));
-	} else {
-	    /* extract the relevant portion of M-inverse and
-	       premultiply by (diag(p) ~ 0) | (0 ~ I)
-	    */
-	    for (j=0; j<N; j++) {
-		for (i=0; i<sNm; i++) {
-		    mij = gretl_matrix_get(M, i, j+sNm);
-		    gretl_matrix_set(tmp, i, j, mij * p->val[i]);
+	gretl_matrix yi;
+
+	/* pick up the current columns for reading and writing */
+	y0 = Y0->val + ii * N;
+	y = Y->val + ii * sNm;
+	gretl_matrix_init_full(&yi, sNm, 1, y);
+
+	/* the (summed) target, net of @p in the additive case */
+	for (j=0; j<N; j++) {
+	    r->val[j] = agg == AGG_AVG ? s * y0[j] : y0[j];
+	    if (afd) {
+		for (k=0; k<nk; k++) {
+		    r->val[j] -= p->val[j*s + k0 + k];
 		}
 	    }
-	    gretl_matrix_multiply(tmp, y0, y);
 	}
 
-	if (agg == AGG_AVG) {
-	    gretl_matrix_multiply_by_scalar(y, s);
+	/* GLS estimate of the initial value */
+	mu = gretl_vector_dot_product(Wc, r, err) / cWc;
+	for (j=0; j<N; j++) {
+	    r->val[j] -= mu * c->val[j];
+	}
+
+	/* z = mu + VC' * W^{-1} * (r - mu*c) */
+	gretl_matrix_multiply(W, r, Wr);
+	gretl_matrix_multiply(VC, Wr, &yi);
+	for (i=0; i<sNm; i++) {
+	    y[i] += mu;
+	    if (afd) {
+		y[i] += p->val[i];
+	    } else {
+		y[i] *= p->val[i];
+	    }
 	}
     }
 
  bailout:
 
-    gretl_matrix_free(M);
-    gretl_matrix_free(tmp);
-    gretl_matrix_free(DDp);
+    gretl_matrix_block_destroy(B);
 
     if (*err) {
 	gretl_matrix_free(Y);
@@ -1468,6 +1581,15 @@ static gretl_matrix *tdisagg_trim_X (const gretl_matrix *X, int rows)
     if (t2 > t1) {
 	gretl_matrix_set_t1(Xm, t1);
 	gretl_matrix_set_t2(Xm, t1 + rows - 1);
+    }
+
+    if (gretl_matrix_get_colnames(X) != NULL) {
+	const char **S = gretl_matrix_get_colnames(X);
+	char **Scpy = strings_array_dup((char **) S, X->cols);
+
+	if (Scpy != NULL) {
+	    gretl_matrix_set_colnames(Xm, Scpy);
+	}
     }
 
     return Xm;
@@ -1534,7 +1656,10 @@ static gretl_matrix *real_tdisagg (const gretl_matrix *Y0,
 	    int afd = (method == 5);
 
 	    ret = denton_fd(Y0, X, s, agg, afd, plot, dset, err);
+	}
+	if (X0 != NULL) {
 	    gretl_matrix_free(X0);
+	    X = NULL;
 	}
     } else {
 	/* no other choices at present */
@@ -1747,7 +1872,8 @@ gretl_matrix *time_disaggregate (const gretl_matrix *Y0,
    low-frequency dataset @lf.
 */
 
-static int set_hf_data_info (DATASET *hf, DATASET *lf, int s)
+static int set_hf_data_info (DATASET *hf, DATASET *lf, int s,
+			     const gretl_matrix *y0, int rows)
 {
     int ok = 0;
 
@@ -1762,16 +1888,28 @@ static int set_hf_data_info (DATASET *hf, DATASET *lf, int s)
 	if (s == 3) {
 	    /* quarterly to monthly */
 	    hf->pd = 12;
-	    hf->sd0 = lf->sd0 - 0.1 + 0.01;
+	    /* get the first month of the starting quarter */
+	    int yr = (int) lf->sd0;
+	    int qtr = (int) (10 * (lf->sd0 - yr) + 0.5);
+
+	    hf->sd0 = yr + (3 * (qtr - 1) + 1) / 100.0;
 	    ok = 1;
 	}
     }
 
     if (ok) {
 	hf->structure = TIME_SERIES;
-	hf->t1 = lf->t1 * s;
-	hf->t2 = lf->t2 * s;
-	hf->n = lf->n * s;
+	/* the plot starts with the first row of @y0, and may extend
+	   beyond the end of the low-frequency data
+	*/
+	int t1 = lf->t1;
+
+	if (gretl_matrix_get_t2(y0) > 0) {
+	    t1 = gretl_matrix_get_t1(y0);
+	}
+	hf->t1 = t1 * s;
+	hf->t2 = hf->t1 + rows - 1;
+	hf->n = MAX(lf->n * s, hf->t2 + 1);
     }
 
     return ok;
@@ -1793,6 +1931,7 @@ static int td_plot (const gretl_matrix *y0,
 		    DATASET *dset)
 {
     DATASET hfd = {0};
+    DATASET *pset = dset;
     gretl_matrix *YY;
     gchar *title;
     int i, k, T = y0->rows;
@@ -1846,8 +1985,8 @@ static int td_plot (const gretl_matrix *y0,
 	}
 	if (!hf) {
 	    /* try faking up a hi-freq dataset */
-	    ok = set_hf_data_info(&hfd, dset, s);
-	    dset = ok ? &hfd : NULL;
+	    ok = set_hf_data_info(&hfd, dset, s, y0, sTm);
+	    pset = ok ? &hfd : NULL;
 	} else if (gretl_matrix_get_t2(y0) > 0) {
 	    /* y0 must come from a series in the hi-freq dataset */
 	    dset->t1 = gretl_matrix_get_t1(y0);
@@ -1857,7 +1996,7 @@ static int td_plot (const gretl_matrix *y0,
 
     title = g_strdup_printf("%s (%s)", _("Temporal disaggregation"),
 			    method_names[method]);
-    err = write_tdisagg_plot(YY, mult, title, dset);
+    err = write_tdisagg_plot(YY, mult, title, pset);
 
     /* in case we messed with these above */
     if (have_dset) {

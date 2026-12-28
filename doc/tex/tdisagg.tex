@@ -394,14 +394,21 @@ In this section we provide some technical details on the methods used
 by \texttt{tdisagg}. We will refer to the version of $\Yb$ converted
 to the high frequency $sf$ as the ``final series''.
 
-As regards the Cholette-modified Denton methods, for the proportional
-first difference variant we calculate the final series using the
-solution described by \cite{difonzo2012}, specifically equation (4) on
-page 5, and for the additive variant we draw on \cite{difonzo2003},
-pages 3 and 5 in particular.  Note that these procedures require the
-construction and inversion of a matrix of order $(s+1)T$. If both $s$
-and $T$ are large it can therefore take some time, and be quite
-demanding of RAM.
+As regards the Cholette-modified Denton methods, the solution is often
+stated in terms of a bordered matrix of order $(s+1)T$ (plus $m$, in
+case of extrapolation): see equation (4) on page 5 of
+\cite{difonzo2012} for the proportional first difference variant, and
+pages 3 and 5 of \cite{difonzo2003} for the additive variant. We
+compute the same solution more economically, by exploiting an
+equivalence with the Fern\'andez method. Let $p$ denote the
+preliminary series and $y$ the final series, and define $z_t =
+y_t/p_t$ in the proportional case or $z_t = y_t - p_t$ in the additive
+case. Minimizing the sum of squared first differences of $z$, subject
+to the aggregation constraint, is equivalent to applying Fern\'andez
+to $z$ with just a constant as regressor (with the elements of $p$ as
+weights in the aggregation matrix, in the proportional case). The
+largest matrix that has to be inverted is then of order $T$, so these
+methods are fast even when both $s$ and $T$ are large.
 
 As regards Chow--Lin, let $\rho_0$ indicate the \texttt{rho} value
 passed via the options bundle (if applicable). We then take these
@@ -426,7 +433,8 @@ steps:
   \cite{davidson-mackinnon04}.\label{DM}
 \item If $\hat{\rho}_L < 0.999$, set $\rho$ to the high-frequency
   counterpart of $\hat{\rho}_L$ using the approach given in
-  \cite{chowlin71}. Otherwise set $\rho = 0.999$. If the method is
+  \cite{chowlin71}, subject to a maximum of 0.999 when aggregation is
+  by sum or average. Otherwise set $\rho = 0.999$. If the method is
   \texttt{chow-lin}, go to step~\ref{GLS1}, otherwise go to
   step~\ref{GLS2}.
 \item Perform GLS with the given value of $\rho$, store the
