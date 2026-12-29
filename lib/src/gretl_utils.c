@@ -56,6 +56,10 @@
 # include <gmp.h>
 #endif
 
+#ifdef __APPLE__
+# include <mach-o/dyld.h>
+#endif
+
 #include <errno.h>
 #include <dlfcn.h>
 
@@ -2886,6 +2890,21 @@ static void libflame_utils (void *handle)
     FLAME_initialized = dlsym(handle, "FLA_Initialized");
     FLAME_finalize = dlsym(handle, "FLA_Finalize");
 }
+
+#if 0 && defined(__APPLE__) /* not yet */
+static void register_veclib_details (void)
+{
+    const int32_t version = NSVersionOfRunTimeLibrary("vecLib");
+
+    if (version != -1) {
+        snprintf(blas_version, sizeof blas_version,
+                 "%u.%u.%u",
+                 (unsigned) version >> 16,
+                 ((unsigned) version >> 8) & 0xff,
+                 (unsigned) version & 0xff);
+    }
+}
+#endif
 
 /* below: called in creating $sysinfo bundle */
 
