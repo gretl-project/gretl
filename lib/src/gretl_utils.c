@@ -921,7 +921,7 @@ real_format_obs (char *obs, int maj, int min, int pd, char sep)
     if (pd >= 10) {
 	int pdp = pd / 10, minlen = 2;
 	char fmt[18];
- 
+
 	while ((pdp = pdp / 10)) minlen++;
 	sprintf(fmt, "%%d%c%%0%dd", sep, minlen);
         n = snprintf(obs, OBSLEN, fmt, maj, min);
@@ -936,7 +936,7 @@ real_format_obs (char *obs, int maj, int min, int pd, char sep)
         */
         return NULL;
     }
- 
+
     return obs;
 }
 
@@ -971,7 +971,7 @@ static int get_stobs_maj_min (char *stobs, int structure,
            any length-based indexing below.
         */
         return 1;
-    }    
+    }
 
     while (*p) {
         if (*p == ':') {
@@ -2231,9 +2231,9 @@ static int maybe_unload_function_package (const char *s,
     if (p != NULL) {
 	fnpkg *pkg = NULL;
 	const char *path;
-	
+
         *p = '\0';
-        pkg = get_function_package_by_name(pkgname);    
+        pkg = get_function_package_by_name(pkgname);
 	if (pkg != NULL) {
 	    path = get_function_package_path_by_name(pkgname);
 	    if (path != NULL) {
@@ -2697,10 +2697,7 @@ static void register_blis_details (void *handle)
 {
     /* The last element on arch_t enum in libblis =>
        => must be updated whenever new architecture/cpu model appears*/
-    /* Shouldn't this come from a header? (Allin) */
-    /* -> Well, this enum is defined in blis.h which we do not include.
-       And we can't retrieve it via dlopen(), can we? (Marcin) */
-    const int BLIS_NUM_ARCHS = 26;
+    const int BLIS_NUM_ARCHS = 33;
     char *buf = NULL;
     int id;
 
