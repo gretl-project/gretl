@@ -3735,7 +3735,7 @@ static int make_sysinfo_bundle (void)
 
     b = sysinfo_bundle = gretl_bundle_new();
     if (b == NULL) {
-	return E_ALLOC;
+        return E_ALLOC;
     }
 
 #if HAVE_MPI
@@ -3776,25 +3776,28 @@ static int make_sysinfo_bundle (void)
     gretl_bundle_set_string(b, "blas", blas_variant_string());
     gretl_bundle_set_string(b, "gnuplot", gnuplot_version_string());
     if (get_blas_details(&s1, &s2, &s3)) {
-	gretl_bundle_set_string(b, "blascore", s1);
-	gretl_bundle_set_string(b, "blas_parallel", s2);
-	if (s3 != NULL) {
-	    gretl_bundle_set_string(b, "blas_version", s3);
-	}
+        if (s1 != NULL) {
+            gretl_bundle_set_string(b, "blascore", s1);
+        }
+        if (s2 != NULL) {
+            gretl_bundle_set_string(b, "blas_parallel", s2);
+        }
+        if (s3 != NULL) {
+            gretl_bundle_set_string(b, "blas_version", s3);
+        }
     }
 #if defined(COMPILER_IDENT)
     gretl_bundle_set_string(b, "compiler", COMPILER_IDENT);
 #endif
     /* allocated string */
     gretl_bundle_donate_data(b, "cpuid", get_cpu_details(),
-			     GRETL_TYPE_STRING);
+                             GRETL_TYPE_STRING);
     ival = avx_support();
     gretl_bundle_set_scalar(b, "avx", (double) ival);
     /* information pertaining to 'foreign' programs */
     fb = foreign_info();
     if (fb != NULL) {
-	gretl_bundle_donate_data(b, "foreign", fb,
-				 GRETL_TYPE_BUNDLE);
+        gretl_bundle_donate_data(b, "foreign", fb, GRETL_TYPE_BUNDLE);
     }
 
     return 0;

@@ -56,10 +56,6 @@
 # include <gmp.h>
 #endif
 
-#ifdef __APPLE__
-# include <mach-o/dyld.h>
-#endif
-
 #include <errno.h>
 #include <dlfcn.h>
 
@@ -2891,7 +2887,10 @@ static void libflame_utils (void *handle)
     FLAME_finalize = dlsym(handle, "FLA_Finalize");
 }
 
-#if 0 && defined(__APPLE__) /* not yet */
+#if defined(__APPLE__)
+
+#include <mach-o/dyld.h>
+
 static void register_veclib_details (void)
 {
     const int32_t version = NSVersionOfRunTimeLibrary("vecLib");
@@ -2910,16 +2909,19 @@ static void register_veclib_details (void)
 
 int get_blas_details (char **s1, char **s2, char **s3)
 {
-    if (*blas_core == '\0' || *blas_parallel == '\0') {
-        return 0;
-    } else {
-        *s1 = blas_core;
-        *s2 = blas_parallel;
-        if (s3 != NULL && *blas_version != '\0') {
-            *s3 = blas_version;
-        }
-        return 1;
+    if (s1 != NULL) {
+        *s1 = *blas_core != '\0' ? blas_core : NULL;
     }
+
+    if (s2 != NULL) {
+        *s2 = *blas_parallel != '\0' ? blas_parallel : NULL;
+    }
+
+    if (s3 != NULL) {
+        *s3 = *blas_version != '\0' ? blas_version : NULL;
+    }
+
+    return (*blas_core != '\0' || *blas_parallel != '\0' || *blas_version != '\0');
 }
 
 /* for $sysinfo bundle */
@@ -3004,6 +3006,7 @@ static void blas_init (void)
 
 #if defined(__APPLE__) && defined(PKGBUILD)
     blas_variant = BLAS_VECLIB;
+    register_veclib_details();
     return;
 #else
     blas_variant = BLAS_UNKNOWN;
