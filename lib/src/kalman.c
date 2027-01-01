@@ -4162,7 +4162,7 @@ static gretl_matrix *construct_kalman_matrix (kalman *K,
 void *maybe_retrieve_kalman_element (void *kptr,
                                      const char *key,
                                      GretlType *type,
-                                     int *private,
+                                     int *is_private,
                                      int *err)
 {
     gretl_matrix **pm = NULL;
@@ -4185,7 +4185,7 @@ void *maybe_retrieve_kalman_element (void *kptr,
 
     if (!strcmp(key, "timevar_call")) {
         /* try for time-variation function call */
-        *private = 1;
+        *is_private = 1;
         if (K->matcall != NULL) {
             ret = K->matcall;
             *type = GRETL_TYPE_STRING;
@@ -4196,7 +4196,7 @@ void *maybe_retrieve_kalman_element (void *kptr,
     /* try for an Kalman input matrix specifier */
     for (i=0; i<K_MMAX; i++) {
         if (!strcmp(key, K_input_mats[i].name)) {
-            *private = 1;
+            *is_private = 1;
             id = K_input_mats[i].sym;
             ret = (gretl_matrix *) k_input_matrix_by_id(K, id);
             if (ret != NULL) {
@@ -4209,7 +4209,7 @@ void *maybe_retrieve_kalman_element (void *kptr,
     /* try for an output matrix */
     pm = kalman_output_matrix(K, key);
     if (pm != NULL) {
-        *private = 1;
+        *is_private = 1;
         if (is_on_demand(key)) {
             ret = construct_kalman_matrix(K, key);
         } else if (*pm != NULL) {
@@ -4224,7 +4224,7 @@ void *maybe_retrieve_kalman_element (void *kptr,
     /* no match yet: try scalar member */
     ret = kalman_output_scalar(K, key);
     if (ret != NULL) {
-        *private = 1;
+        *is_private = 1;
         *type = GRETL_TYPE_DOUBLE;
     }
 
